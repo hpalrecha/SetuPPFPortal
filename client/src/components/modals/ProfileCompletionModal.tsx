@@ -21,6 +21,12 @@ interface ProfileCompletionModalProps {
 export function ProfileCompletionModal({ open, onComplete, user }: ProfileCompletionModalProps) {
   // Check if user needs additional details (dealership or showroom users)
   const needsAdditionalDetails = user?.role === 'DEALERSHIP_ADMIN' || user?.role === 'SHOWROOM_MANAGER';
+  // Only ADMIN / SUPER_ADMIN may change their email, or anyone replacing a
+  // placeholder/missing one (server enforces this too).
+  const currentEmail = String(user?.email || '').trim().toLowerCase();
+  const hasPlaceholderEmail =
+    !currentEmail || currentEmail.endsWith('@placeholder.local') || currentEmail.endsWith('@noreply.plus91inc.in');
+  const canEditEmail = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN' || hasPlaceholderEmail;
   
   // Determine initial step based on verification status
   const getInitialStep = () => {
@@ -245,14 +251,16 @@ export function ProfileCompletionModal({ open, onComplete, user }: ProfileComple
     if (!email) {
       toast({
         title: "Error",
-        description: "Please enter your email address",
+        description: canEditEmail
+          ? "Please enter your email address"
+          : "Your account has no email address. Please ask an administrator to add it.",
         variant: "destructive",
       });
       return;
     }
 
-    // Update email if changed
-    if (email !== user?.email) {
+    // Update email if changed (admins only; others cannot edit the field)
+    if (canEditEmail && email.trim().toLowerCase() !== currentEmail) {
       await updateProfileDataMutation.mutateAsync({ email });
     }
 
@@ -356,9 +364,14 @@ export function ProfileCompletionModal({ open, onComplete, user }: ProfileComple
                   placeholder="Enter your email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  disabled={emailSent}
+                  disabled={emailSent || !canEditEmail}
                   data-testid="input-email"
                 />
+                {!canEditEmail && (
+                  <p className="text-xs text-muted-foreground mt-1">
+                    Your email can only be changed by an administrator.
+                  </p>
+                )}
               </div>
 
               {!emailSent ? (

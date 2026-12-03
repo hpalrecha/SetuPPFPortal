@@ -4,8 +4,30 @@ import { registerRoutes } from "./routes";
 import { setupVite, serveStatic, log } from "./vite";
 import { whatsappService } from "./services/whatsapp-service";
 import { startPendingReminderScheduler } from "./services/jobCardReminderService";
+import { parseTrustProxy } from "./services/loginThrottle";
 
 const app = express();
+
+// Real client IP behind nginx / the AWS LB (used by the login throttle's
+// per-IP limit). Off unless TRUST_PROXY is set to the EXACT hop count (e.g. "2"
+// for LB -> nginx -> app) or an Express trust-proxy list such as
+// "loopback, uniquelocal". Too many hops lets clients spoof req.ip via
+// X-Forwarded-For. Without it req.ip is the proxy address and the per-IP limit
+// is skipped. A bad value is logged and ignored instead of crashing boot.
+const TRUST_PROXY = parseTrustProxy(process.env.TRUST_PROXY);
+if (TRUST_PROXY !== undefined) {
+  try {
+    app.set("trust proxy", TRUST_PROXY);
+  } catch (err) {
+    console.error(`[startup] TRUST_PROXY ignored (invalid value): ${(err as Error)?.message ?? err}`);
+  }
+} else if (process.env.NODE_ENV === "production") {
+  console.warn(
+    "[startup][security] WARNING: TRUST_PROXY is not set. Behind nginx / the AWS LB every request " +
+      "appears to come from the proxy, so the login throttle's PER-IP limit is OFF (per-identifier " +
+      "limits still apply). Set TRUST_PROXY to the exact proxy hop count (e.g. 2 for LB -> nginx -> app)."
+  );
+}
 
 // Allow the VAS UI to be embedded in an <iframe> by the Pulse app (single-login
 // embed). We deliberately do NOT emit X-Frame-Options (which has no allow-list

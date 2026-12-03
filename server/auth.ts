@@ -1,8 +1,54 @@
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { storage } from './storage';
 import type { User } from '@shared/schema';
+import {
+  resolveErpDirectorLogin,
+  findEmployeesAcrossSites,
+  verifyErpPassword,
+  directorLoginConfigFromEnv,
+  directorConfigErrors,
+} from './services/erpDirectorLogin';
+
+const NIL_UUID = '00000000-0000-0000-0000-000000000000';
+
+// Say once (not per login) why the Director ERP login is off when it was
+// clearly meant to be on (e.g. an http:// ERP_BASE_URL). Never prints values.
+let directorConfigWarned = false;
+function warnDirectorConfigOnce() {
+  if (directorConfigWarned) return;
+  const anySet = [
+    'ERP_BASE_URL', 'ERPNEXT_API_KEY', 'ERPNEXT_API_SECRET',
+    'ERP_P91_BASE_URL', 'ERP_P91_API_KEY', 'ERP_P91_API_SECRET',
+    'VAS_DIRECTOR_EMAILS',
+  ]
+    .filter((k) => (process.env[k] || '').trim() !== '');
+  if (anySet.length === 0) return;
+  directorConfigWarned = true;
+  console.warn(
+    '[auth] Director ERP login is OFF: it needs VAS_DIRECTOR_EMAILS and at least one complete https ERP ' +
+      'site (ERP_BASE_URL + ERPNEXT_API_KEY + ERPNEXT_API_SECRET, and/or ERP_P91_BASE_URL + ERP_P91_API_KEY + ' +
+      `ERP_P91_API_SECRET), with no half-configured site (currently set: ${anySet.join(', ')}).`,
+  );
+}
+
+// Startup: a broken Director setting (e.g. an entry without its ERP site pin)
+// is a config ERROR, reported once here; the feature stays off until fixed.
+// Prints entry text (emails only), never keys or secrets.
+{
+  const errors = directorConfigErrors();
+  if (errors.length > 0) {
+    directorConfigWarned = true;
+    console.error(
+      [
+        '[startup][config] Director ERP login is OFF because of invalid settings:',
+        ...errors.map((e) => `  - ${e}`),
+        '  Expected VAS_DIRECTOR_EMAILS=login@x=justsigns:erpUser@y,login2@x=p91:erpUser2@y',
+      ].join('\n'),
+    );
+  }
+}
 
 const JWT_SECRET = (() => {
   const secret = process.env.JWT_SECRET;
@@ -83,13 +129,21 @@ export class AuthService {
       user = await storage.getUserByUsername(credentials.email);
     }
     
-    if (!user || !user.isActive) {
+    // A deactivated account is refused outright (and never reaches ERP).
+    if (user && !user.isActive) {
       return null;
     }
 
-    const isValidPassword = await bcrypt.compare(credentials.password, user.passwordHash);
-    if (!isValidPassword) {
-      return null;
+    if (!user || !(await bcrypt.compare(credentials.password, user.passwordHash))) {
+      // Not a VAS password. The ONLY other way in: an allowlisted P91 Director /
+      // Managing Director signing in with their ERPNext password (see
+      // services/erpDirectorLogin.ts). Everyone else gets null -> 401, as before,
+      // without any ERP call.
+      const director = await this.erpDirectorFallback(credentials.email, credentials.password);
+      if (!director) {
+        return null;
+      }
+      user = director;
     }
 
     // Auto-sync organization contact info to user on login (for DEALERSHIP_ADMIN and SHOWROOM_MANAGER)
@@ -235,6 +289,54 @@ export class AuthService {
       user: authUser,
       token
     };
+  }
+
+  // ERP-backed fallback for Director / Managing Director only (see
+  // services/erpDirectorLogin.ts). Returns the VAS user or null. OFF unless
+  // ERP_BASE_URL (https), ERPNEXT_API_KEY, ERPNEXT_API_SECRET and
+  // VAS_DIRECTOR_EMAILS are all set; non-allowlisted identifiers never reach ERP.
+  // Existing rows are matched on the email column only (case-insensitive) and
+  // are never promoted. A created account's username is its lower-cased email.
+  private erpDirectorFallback(identifier: string, password: string): Promise<User | null> {
+    const config = directorLoginConfigFromEnv();
+    if (!config) {
+      warnDirectorConfigOnce();
+      return Promise.resolve(null);
+    }
+    return resolveErpDirectorLogin<User>(identifier, password, {
+      config,
+      findEmployees: (email) => findEmployeesAcrossSites(config.sites, email),
+      // The password goes only to the site where the Employee was found.
+      verifyPassword: (site, erpUserId, pw) => {
+        const s = config.sites.find((x) => x.site === site);
+        return s ? verifyErpPassword(s.baseUrl, erpUserId, pw) : Promise.resolve(false);
+      },
+      findUsersByEmail: (email) => storage.getUsersByEmailInsensitive(email),
+      createUser: (data) => storage.createUser(data),
+      unusablePasswordHash: () => bcrypt.hash(randomBytes(32).toString('hex'), 10),
+      audit: (entry) => {
+        if (entry.action === 'director_login_refused') {
+          // Alert: an admin must resolve the conflicting account by hand.
+          console.error(
+            `[security][ALERT] VAS director login refused for ${entry.email}: ` +
+              `existing non-admin account ${entry.userId} uses this email`,
+          );
+        }
+        // audit_logs.entity_id is a NOT NULL uuid: with no VAS user (identity
+        // mismatch) the row is filed under entity 'director_login' + nil uuid.
+        const actorIsUser = entry.action === 'director_account_created' || entry.action === 'director_login';
+        return storage.createAuditLog({
+          actorUserId: actorIsUser && entry.userId ? entry.userId : undefined,
+          entity: entry.userId ? 'user' : 'director_login',
+          entityId: entry.userId ?? NIL_UUID,
+          action: entry.action,
+          diffJson: { email: entry.email, ...entry.detail, timestamp: new Date().toISOString() },
+        });
+      },
+      // [security] lines (identity mismatch, conflicts) go to stderr so log
+      // alerting picks them up like the conflict alert above.
+      log: (message) => (message.startsWith('[security]') ? console.error(message) : console.log(message)),
+    });
   }
 
   // Single sign-on from Pulse: mint a VAS token for an already-provisioned user

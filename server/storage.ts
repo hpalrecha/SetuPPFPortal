@@ -89,6 +89,7 @@ import {
 import { db } from "./db";
 import { eq, and, desc, sql, count, avg, sum, lte, gte, or, isNull, isNotNull, asc, inArray, ne, like, ilike, notInArray, notExists } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
+import { emailEqualsIgnoreCase, pickEmailMatch } from "./services/emailMatch";
 import { formatPlaceholderPhone, placeholderEmailFor, isBlankContact, isPlaceholderPhone, isPlaceholderEmail } from "./services/placeholderContact";
 
 // A job card counts as "completed" once the install is approved. After approval it
@@ -133,6 +134,8 @@ export interface IStorage {
   // User management
   getUser(id: string): Promise<User | undefined>;
   getUserByEmail(email: string): Promise<User | undefined>;
+  /** All users whose email equals this one, ignoring case. */
+  getUsersByEmailInsensitive(email: string): Promise<User[]>;
   getUserByPhone(phone: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
   getUsers(filters?: { oemId?: string; dealershipId?: string; showroomId?: string; role?: string }): Promise<User[]>;
@@ -536,9 +539,17 @@ export class DatabaseStorage implements IStorage {
     );
   }
 
+  // Case-insensitive (lower(email) = lower($1)). If several rows differ only by
+  // case, the exact match wins, else undefined: never guess (Pulse SSO mints
+  // tokens by email without a password). See services/emailMatch.ts.
   async getUserByEmail(email: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.email, email));
-    return user || undefined;
+    if (typeof email !== 'string' || !email.trim()) return undefined;
+    const rows = await db.select().from(users).where(emailEqualsIgnoreCase(users.email, email));
+    return pickEmailMatch(rows, email);
+  }
+
+  async getUsersByEmailInsensitive(email: string): Promise<User[]> {
+    return db.select().from(users).where(emailEqualsIgnoreCase(users.email, email));
   }
 
   async getUserByPhone(phone: string): Promise<User | undefined> {
