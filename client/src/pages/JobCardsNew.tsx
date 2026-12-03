@@ -767,7 +767,7 @@ export default function JobCardsNew() {
     enabled: !!selectedJobCardId
   });
 
-  const detailBillFrom: any = displayBillFrom(detailedJobCard?.billFrom, detailedJobCard?.salesInvoiceNumber);
+  const detailBillFrom: any = displayBillFrom(detailedJobCard?.billFrom, detailedJobCard);
 
   // Handle direct link to specific job card from URL
   useEffect(() => {
@@ -874,7 +874,7 @@ export default function JobCardsNew() {
     }
 
     // Billing snapshots are jsonb objects on the job card (fallback: work order).
-    const printBillFrom: any = displayBillFrom(jobCard.billFrom || jobCard.workOrder?.billFrom || null, jobCard.salesInvoiceNumber);
+    const printBillFrom: any = displayBillFrom(jobCard.billFrom || jobCard.workOrder?.billFrom || null, jobCard);
     const printBillTo: any = jobCard.billTo || jobCard.workOrder?.billTo || null;
     const formatPrintAddress = (a: any) =>
       a ? [a.addressLine1, a.city, a.state].filter(Boolean).join(', ') + (a.pincode ? ` - ${a.pincode}` : '') : '';
