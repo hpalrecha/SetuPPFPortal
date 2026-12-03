@@ -5,6 +5,7 @@ import { useOemContext } from '@/hooks/use-oem-context';
 import { useRoute } from "wouter";
 import { Button } from "@/components/ui/button";
 import * as XLSX from "xlsx";
+import { displayBillFrom } from "@/lib/bill-from";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -766,6 +767,8 @@ export default function JobCardsNew() {
     enabled: !!selectedJobCardId
   });
 
+  const detailBillFrom: any = displayBillFrom(detailedJobCard?.billFrom, detailedJobCard?.salesInvoiceNumber);
+
   // Handle direct link to specific job card from URL
   useEffect(() => {
     if (urlJobCardId && !isLoading) {
@@ -871,7 +874,7 @@ export default function JobCardsNew() {
     }
 
     // Billing snapshots are jsonb objects on the job card (fallback: work order).
-    const printBillFrom: any = jobCard.billFrom || jobCard.workOrder?.billFrom || null;
+    const printBillFrom: any = displayBillFrom(jobCard.billFrom || jobCard.workOrder?.billFrom || null, jobCard.salesInvoiceNumber);
     const printBillTo: any = jobCard.billTo || jobCard.workOrder?.billTo || null;
     const formatPrintAddress = (a: any) =>
       a ? [a.addressLine1, a.city, a.state].filter(Boolean).join(', ') + (a.pincode ? ` - ${a.pincode}` : '') : '';
@@ -3505,18 +3508,18 @@ export default function JobCardsNew() {
                             <Building2 className="h-4 w-4 text-blue-600" />
                             <span className="text-sm font-semibold text-blue-900 dark:text-blue-300">Bill From</span>
                           </div>
-                          <p className="font-medium">{detailedJobCard.billFrom.name || 'N/A'}</p>
-                          {detailedJobCard.billFrom.addressLine1 && (
+                          <p className="font-medium">{detailBillFrom.name || 'N/A'}</p>
+                          {detailBillFrom.addressLine1 && (
                             <p className="text-sm text-muted-foreground">
-                              {detailedJobCard.billFrom.addressLine1}
-                              {detailedJobCard.billFrom.city && `, ${detailedJobCard.billFrom.city}`}
-                              {detailedJobCard.billFrom.state && `, ${detailedJobCard.billFrom.state}`}
-                              {detailedJobCard.billFrom.pincode && ` - ${detailedJobCard.billFrom.pincode}`}
+                              {detailBillFrom.addressLine1}
+                              {detailBillFrom.city && `, ${detailBillFrom.city}`}
+                              {detailBillFrom.state && `, ${detailBillFrom.state}`}
+                              {detailBillFrom.pincode && ` - ${detailBillFrom.pincode}`}
                             </p>
                           )}
-                          {detailedJobCard.billFrom.gstin && (
+                          {detailBillFrom.gstin && (
                             <p className="text-xs text-muted-foreground font-mono mt-1">
-                              GSTIN: {detailedJobCard.billFrom.gstin}
+                              GSTIN: {detailBillFrom.gstin}
                             </p>
                           )}
                         </div>

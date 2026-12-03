@@ -63,15 +63,15 @@ export const DEFAULT_BILLING_ENTITIES: BillingEntity[] = [
   {
     key: NEW_ENTITY_KEY,
     name: "PLUSNINEONE TECH FILMS PRIVATE LIMITED",
-    addressLine1: "",
-    city: "",
-    state: "",
-    pincode: "",
-    gstin: "",
+    addressLine1: "Ward 117, 49, Bannerghatta Rd, Ayappa Garden, Shanti Nagar",
+    city: "Bengaluru",
+    state: "Karnataka",
+    pincode: "560030",
+    gstin: "29AARCP2619L1ZQ",
     pan: "",
     invoicePrefix: "P91TFPL",
-    // null = not yet the default for new work orders. Set the cutover date in Settings.
-    effectiveFrom: null,
+    // Default for new work orders from this date.
+    effectiveFrom: "2026-12-03",
   },
 ];
 
