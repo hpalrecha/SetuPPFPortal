@@ -41,6 +41,38 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       user.partnerIds = await storage.getActiveStaffPartnerIds(user.id);
     }
 
+    // ── "View as user" (SUPER_ADMIN-only impersonation) ──────────────────────
+    // A token carrying impersonatorId resolves to the VIEWED user, so every route
+    // scopes exactly as it would for them. The real admin is re-checked on every
+    // request: if they were deactivated or lost SUPER_ADMIN, the token dies now,
+    // not when its 4h expiry comes round.
+    if (user.impersonatorId) {
+      const real = await storage.getUser(user.impersonatorId);
+      if (!real || !real.isActive || real.role !== 'SUPER_ADMIN') {
+        return res.status(401).json({ error: 'View-as session ended', code: 'VIEW_AS_ENDED' });
+      }
+      // Writes are made AS the viewed user, so each one is also recorded in
+      // audit_logs under the REAL admin. Best-effort: a failed insert is logged,
+      // never turned into a failed request.
+      // The view-as endpoints log their own start/stop rows.
+      const isViewAsEndpoint = req.originalUrl.startsWith('/api/admin/view-as');
+      if (!isViewAsEndpoint && !['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
+        const path = req.originalUrl.split('?')[0].slice(0, 500);
+        const adminId = real.id;
+        const viewedId = user.id;
+        res.on('finish', () => {
+          storage.createAuditLog({
+            actorUserId: adminId,
+            entity: 'view_as',
+            entityId: viewedId,
+            action: 'VIEW_AS_ACTION',
+            diffJson: { method: req.method, path, status: res.statusCode, viewedRole: user.role },
+          }).catch((e) => console.error('[view-as] audit insert failed:', e));
+        });
+        console.log(`[view-as] ${real.name} (${adminId}) as ${user.name} (${viewedId}): ${req.method} ${path}`);
+      }
+    }
+
     req.user = user;
     next();
   } catch (error) {

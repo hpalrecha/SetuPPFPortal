@@ -16,6 +16,9 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { useAuth } from "@/hooks/use-auth";
+import { ViewAsPicker } from "./ViewAs";
+import { isViewingAs } from "@/lib/view-as";
+import { AuthService } from "@/lib/auth";
 import { useLocation } from "wouter";
 import logoGreen from "@assets/P91 PULSE logo-01_1761139835394.png";
 import logoWhite from "@assets/P91 PULSE logo  copy-01_1761139835393.png";
@@ -146,6 +149,9 @@ export function Header({ onToggleSidebar }: HeaderProps) {
         </div>
 
         <div className="flex items-center space-x-2 sm:space-x-4">
+          {/* SUPER_ADMIN: view the portal as another user */}
+          <ViewAsPicker />
+
           {/* Notifications */}
           <Popover open={notificationOpen} onOpenChange={(o) => { setNotificationOpen(o); if (o) markAllRead(); }}>
             <PopoverTrigger asChild>
@@ -237,6 +243,11 @@ export function Header({ onToggleSidebar }: HeaderProps) {
                 Activity Log
               </DropdownMenuItem>
               <DropdownMenuSeparator />
+              {isViewingAs() && (
+                <DropdownMenuItem onClick={() => AuthService.exitViewAs()}>
+                  Exit view-as
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem onClick={handleLogout}>
                 Log out
               </DropdownMenuItem>

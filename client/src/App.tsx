@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "./hooks/use-auth";
+import { ViewAsBanner } from "./components/layout/ViewAs";
 import { OemProvider } from "./hooks/use-oem-context";
 import { ProfileCompletionModal } from "./components/modals/ProfileCompletionModal";
 import { trackPageView, setUserProperties } from "./lib/ga4";
@@ -258,6 +259,7 @@ function App() {
             <PageTracker />
             <Toaster />
             <Router />
+            <ViewAsBanner />
           </OemProvider>
         </AuthProvider>
       </TooltipProvider>

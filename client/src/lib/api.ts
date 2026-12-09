@@ -1,3 +1,5 @@
+import { restoreAdmin, VIEW_AS_RESTORED } from './view-as';
+
 const TOKEN_KEY = 'auth_token';
 
 function getAuthToken(): string | null {
@@ -66,6 +68,12 @@ export async function apiRequest(
 
   // Handle authentication errors
   if (response.status === 401) {
+    // A view-as token that expired (4h) or was revoked must drop the admin back
+    // into their own account, not out to the login page.
+    if (restoreAdmin()) {
+      window.location.href = '/';
+      throw new Error(VIEW_AS_RESTORED);
+    }
     clearAuth();
     window.location.href = '/login';
     throw new Error('Authentication required');

@@ -416,16 +416,86 @@ export async function registerRoutes(app: Express): Promise<Server> {
         phone: freshUser.phone || undefined,
         showServicePrices: freshUser.showServicePrices ?? true,
       };
+      // While viewing as someone, the UI needs both identities for its banner.
+      const viewAs = req.user!.impersonatorId
+        ? { active: true, realUserId: req.user!.impersonatorId, realName: req.user!.impersonatorName || 'Super Admin' }
+        : null;
 
       // Disable caching to ensure fresh user data after profile updates
       res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
-      res.json({ user: authUser });
+      res.json({ user: authUser, viewAs });
     } catch (error) {
       console.error('Error fetching user:', error);
       res.status(500).json({ error: 'Failed to fetch user data' });
     }
+  });
+
+  // ── "View as user" (SUPER_ADMIN only) ──────────────────────────────────────
+  // A super admin sees the portal exactly as one account sees it, and can act for
+  // them. Rules (agreed 2026-12-09):
+  //   • only a real SUPER_ADMIN, never from inside another view-as session;
+  //   • never into SUPER_ADMIN / ADMIN accounts — no privilege gain, no hiding;
+  //   • start, stop and every write are in audit_logs under the real admin
+  //     (writes: see `authenticate` in server/middleware.ts).
+  // The admin's own token stays on the client and is restored on exit.
+  const VIEW_AS_BLOCKED_ROLES = ['SUPER_ADMIN', 'ADMIN'];
+  const isRealSuperAdmin = (u: AuthUser | undefined) => !!u && u.role === 'SUPER_ADMIN' && !u.impersonatorId;
+
+  app.get("/api/admin/view-as/users", authenticate, async (req, res) => {
+    if (!isRealSuperAdmin(req.user)) return res.status(403).json({ error: 'Super admin only' });
+    try {
+      const all = await storage.getUsers();
+      const rows = all
+        .filter((u) => u.isActive && !VIEW_AS_BLOCKED_ROLES.includes(u.role) && u.id !== req.user!.id)
+        .map((u) => ({ id: u.id, name: u.name, username: u.username, email: u.email, phone: u.phone, role: u.role }))
+        .sort((a, b) => a.role.localeCompare(b.role) || (a.name || '').localeCompare(b.name || ''));
+      res.json(rows);
+    } catch (error) {
+      console.error('[view-as] user list failed:', error);
+      res.status(500).json({ error: 'Failed to list users' });
+    }
+  });
+
+  app.post("/api/admin/view-as/:userId", authenticate, async (req, res) => {
+    const real = req.user!;
+    if (!isRealSuperAdmin(real)) return res.status(403).json({ error: 'Super admin only' });
+    try {
+      const target = await storage.getUser(req.params.userId);
+      if (!target) return res.status(404).json({ error: 'User not found' });
+      if (target.id === real.id) return res.status(400).json({ error: 'That is already you.' });
+      if (!target.isActive) return res.status(400).json({ error: 'That account is disabled.' });
+      if (VIEW_AS_BLOCKED_ROLES.includes(target.role)) {
+        return res.status(403).json({ error: 'Admin accounts cannot be viewed as.' });
+      }
+      const result = await authService.mintImpersonationToken(target.id, { id: real.id, name: real.name });
+      if (!result) return res.status(400).json({ error: 'Could not start view-as for that account' });
+
+      await storage.createAuditLog({
+        actorUserId: real.id, entity: 'view_as', entityId: target.id, action: 'VIEW_AS_START',
+        diffJson: { viewedName: target.name, viewedRole: target.role },
+      }).catch((e) => console.error('[view-as] audit insert failed:', e));
+      console.log(`[view-as] ${real.name} (${real.id}) is now viewing as ${target.name} (${target.id}, ${target.role})`);
+      res.json(result);
+    } catch (error) {
+      console.error('[view-as] start failed:', error);
+      res.status(500).json({ error: 'Failed to start view-as' });
+    }
+  });
+
+  // Called with the IMPERSONATION token, purely to record the exit. The client
+  // restores the admin token itself, so a failed call never traps anyone.
+  app.post("/api/admin/view-as-exit", authenticate, async (req, res) => {
+    const u = req.user!;
+    if (u.impersonatorId) {
+      await storage.createAuditLog({
+        actorUserId: u.impersonatorId, entity: 'view_as', entityId: u.id, action: 'VIEW_AS_STOP',
+        diffJson: { viewedName: u.name, viewedRole: u.role },
+      }).catch((e) => console.error('[view-as] audit insert failed:', e));
+      console.log(`[view-as] ${u.impersonatorName} (${u.impersonatorId}) exited view-as of ${u.name} (${u.id})`);
+    }
+    res.json({ success: true });
   });
 
   // OTP Verification Routes
