@@ -1,4 +1,5 @@
 import { handleSessionExpired, isOwnApiRequest } from './session';
+import { VIEW_AS_RESTORED } from './view-as';
 
 const TOKEN_KEY = 'auth_token';
 
@@ -66,7 +67,9 @@ export async function apiRequest(
   // generic error branch below so the login form can show it, instead of
   // navigating to /login and destroying the toast that says what went wrong.
   if (response.status === 401 && isOwnApiRequest(url)) {
-    handleSessionExpired();
+    // A view-as token that expired (4h) or was revoked drops the admin back into
+    // their own account (handled in handleSessionExpired), not out to /login.
+    if (handleSessionExpired()) throw new Error(VIEW_AS_RESTORED);
     throw new Error('Your session has expired. Please sign in again.');
   }
 

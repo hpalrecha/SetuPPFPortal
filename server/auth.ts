@@ -108,6 +108,10 @@ export interface AuthUser {
   profileCompleted: boolean;
   allowedOemIds?: string[];
   showServicePrices?: boolean;
+  // "View as user" — set ONLY on a token minted by mintImpersonationToken. The
+  // real SUPER_ADMIN behind the session; `id`/`role` above are the viewed user's.
+  impersonatorId?: string;
+  impersonatorName?: string;
 }
 
 export interface LoginRequest {
@@ -353,24 +357,29 @@ export class AuthService {
     if (!user) user = await storage.getUserByUsername(id);
     if (!user || !user.isActive) return null;
 
-    return this.mintTokenForUser(user);
+    return this.mintForUser(user);
   }
 
   // Re-issue a token for a still-valid session (see POST /api/auth/refresh).
   // Reads the user fresh from the database, so a deactivated account or a
   // changed role/partner assignment takes effect at the next refresh rather
   // than lingering in a 7-day token. Returns null if the user is gone or
-  // inactive, which the caller turns into a 401.
+  // inactive, which the caller turns into a 401. Never called for a view-as
+  // token: the route refuses those, so impersonation cannot be renewed.
   async refreshTokenForUserId(userId: string): Promise<LoginResponse | null> {
     const user = await storage.getUser(userId);
     if (!user || !user.isActive) return null;
-    return this.mintTokenForUser(user);
+    return this.mintForUser(user);
   }
 
   // Shared claim-building + signing for every password-less token path
-  // (Pulse SSO and refresh). Extracted verbatim from mintTokenForIdentifier so
-  // both paths cannot drift apart in what they put in the JWT.
-  private async mintTokenForUser(user: User): Promise<LoginResponse> {
+  // (Pulse SSO, refresh, "view as user"). `extra` carries the impersonation
+  // claims, never anything else.
+  private async mintForUser(
+    user: User,
+    extra: Pick<AuthUser, 'impersonatorId' | 'impersonatorName'> = {},
+    expiresIn: string = JWT_EXPIRES_IN,
+  ): Promise<LoginResponse> {
     // Resolve OEM scope the same way login() does (partner roles are multi-OEM).
     let allowedOemIds: string[] | undefined;
     if (user.role === 'PARTNER_STAFF' || user.role === 'DETAILING_PARTNER') {
@@ -397,9 +406,27 @@ export class AuthService {
       phoneVerified: user.phoneVerified || false,
       profileCompleted: user.profileCompleted || false,
       allowedOemIds,
+      ...extra,
     };
-    const token = jwt.sign(authUser, JWT_SECRET, { expiresIn: JWT_EXPIRES_IN });
+    const token = jwt.sign(authUser, JWT_SECRET, { expiresIn } as jwt.SignOptions);
     return { user: authUser, token };
+  }
+
+  // "View as user": a SUPER_ADMIN gets a token that resolves to the target user,
+  // stamped with who really holds it. `authenticate` re-checks the impersonator on
+  // every request and audits every write. Short-lived on purpose (4h): the admin's
+  // own token is kept on the client and restored on exit.
+  async mintImpersonationToken(
+    targetUserId: string,
+    impersonator: { id: string; name: string },
+  ): Promise<LoginResponse | null> {
+    const user = await storage.getUser(targetUserId);
+    if (!user || !user.isActive) return null;
+    return this.mintForUser(
+      user,
+      { impersonatorId: impersonator.id, impersonatorName: impersonator.name },
+      '4h',
+    );
   }
 
   async verifyToken(token: string): Promise<AuthUser | null> {

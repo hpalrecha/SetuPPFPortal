@@ -1,5 +1,6 @@
 import { apiRequest } from "./api";
 import { queryClient } from "./queryClient";
+import { enterViewAs, restoreAdmin, clearViewAs, VIEW_AS_RESTORED } from "./view-as";
 
 export interface LoginCredentials {
   email: string;
@@ -53,6 +54,8 @@ export class AuthService {
     } finally {
       localStorage.removeItem(this.TOKEN_KEY);
       localStorage.removeItem(this.USER_KEY);
+      // Logging out while viewing as someone signs the admin out too.
+      clearViewAs();
       localStorage.removeItem('notifications_read');
       // Drop any per-user OEM selections so the next login starts clean.
       Object.keys(localStorage)
@@ -78,10 +81,36 @@ export class AuthService {
       localStorage.setItem(this.USER_KEY, JSON.stringify(data.user));
       return data.user;
     } catch (error) {
+      // apiRequest already put the admin back and is redirecting — don't log them out.
+      if ((error as Error)?.message === VIEW_AS_RESTORED) return null;
       // If token is invalid, clear storage
       this.logout();
       return null;
     }
+  }
+
+  /** SUPER_ADMIN only: switch into another user's account. Reloads the app. */
+  static async startViewAs(userId: string): Promise<void> {
+    const response = await apiRequest('POST', `/api/admin/view-as/${userId}`);
+    const data: LoginResponse = await response.json();
+    enterViewAs(data.token, data.user);
+    // Full reload, not a cache invalidate: screens, OEM context and query keys
+    // are not namespaced per user, so a partial refresh would mix identities.
+    queryClient.clear();
+    window.location.href = '/';
+  }
+
+  /** Leave view-as and return to the admin's own account. Reloads the app. */
+  static async exitViewAs(): Promise<void> {
+    try {
+      await apiRequest('POST', '/api/admin/view-as-exit');
+    } catch (error) {
+      // Only records the exit server-side; never let it trap the admin.
+      console.error('View-as exit call failed:', error);
+    }
+    restoreAdmin();
+    queryClient.clear();
+    window.location.href = '/';
   }
 
   static getToken(): string | null {

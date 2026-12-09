@@ -17,6 +17,8 @@
 //      sent to the login page BEFORE filling in a job-completion form rather
 //      than after, when submitting would throw the work away.
 
+import { restoreAdmin, clearViewAs } from './view-as';
+
 const TOKEN_KEY = 'auth_token';
 const USER_KEY = 'auth_user';
 
@@ -60,6 +62,7 @@ export function clearStoredSession(): void {
   try {
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
+    clearViewAs();
     localStorage.removeItem('notifications_read');
     Object.keys(localStorage)
       .filter((k) => k.startsWith('selected_oem_id_'))
@@ -72,12 +75,29 @@ export function clearStoredSession(): void {
 // Guards against a burst of parallel 401s each kicking off its own navigation.
 let redirectingToLogin = false;
 
-/** Drop the dead session and send the user somewhere they can fix it. */
-export function handleSessionExpired(): void {
+/**
+ * Drop the dead session and send the user somewhere they can fix it.
+ *
+ * While a super admin is viewing as someone ("view as user", lib/view-as.ts),
+ * the dead token is the short-lived view-as one: put the admin's own token back
+ * and land them on their dashboard instead of the login page. Returns true in
+ * that case. The flag makes every later call in the same burst (the fetch guard
+ * and apiRequest both see the same 401) a no-op, so the second call cannot
+ * wipe the admin token the first one just restored.
+ */
+let viewAsRestoring = false;
+export function handleSessionExpired(): boolean {
+  if (viewAsRestoring) return true;
+  if (restoreAdmin()) {
+    viewAsRestoring = true;
+    window.location.href = '/';
+    return true;
+  }
   clearStoredSession();
-  if (redirectingToLogin || window.location.pathname === '/login') return;
+  if (redirectingToLogin || window.location.pathname === '/login') return false;
   redirectingToLogin = true;
   window.location.href = '/login';
+  return false;
 }
 
 /** `exp` (ms since epoch) from the stored JWT, or null if absent/unreadable. */
