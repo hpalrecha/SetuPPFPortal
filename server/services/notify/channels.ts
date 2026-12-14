@@ -36,12 +36,30 @@ registerChannel({
   async send(msg, to, ctx) {
     const addr = ctx.settings.test.redirectEmail || to.email;
     if (!addr) return { ok: false, retry: false, error: 'no email address' };
-    const media = msg.media ? `<p><a href="${esc(msg.media.url)}">${esc(msg.media.caption || msg.media.filename || 'Open attachment')}</a></p>` : '';
+    // Simple format: greeting, the message, a few key details, the link, a one-line sign-off.
+    // Same content as plain text and as minimal unstyled HTML (one line per <br>).
+    const v = msg.vars || {};
+    const details = [
+      v.jobId && `Job card: ${v.jobId}`,
+      v.vehicle && v.vehicle !== 'Vehicle' && `Vehicle: ${v.vehicle}`,
+      v.showroom && v.showroom !== 'the showroom' && `Showroom: ${v.showroom}`,
+      v.when && `When: ${v.when}`,
+    ].filter(Boolean) as string[];
+    const link = v.link && !msg.body.includes(v.link) ? `Open: ${v.link}` : '';
+    const lines = [
+      `Hi ${to.name || 'there'},`, '',
+      msg.body, '',
+      ...details, ...(details.length ? [''] : []),
+      ...(link ? [link, ''] : []),
+      ...(msg.media ? [`Attachment: ${msg.media.url}`, ''] : []),
+      '- P91 Pulse VAS',
+      '(automated message, please do not reply)',
+    ];
     const ok = await emailService.sendEmail({
       to: addr,
       subject: `${testTag(ctx, to.email)}${msg.title}`,
-      text: `${msg.body}${msg.media ? `\n\n${msg.media.url}` : ''}`,
-      html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5"><p>${linkify(msg.body)}</p>${media}<p style="color:#888;font-size:12px">P91 Pulse VAS</p></div>`,
+      text: lines.join('\n'),
+      html: `<div>${lines.map(l => linkify(l)).join('<br>')}</div>`,
       context: { ...ctx.log, recipientName: to.name || ctx.log.recipientName },
     });
     return ok ? { ok: true, channel: 'EMAIL', to: addr } : { ok: false, retry: true, error: 'email send failed' };
