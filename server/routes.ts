@@ -31,6 +31,25 @@ import * as dashboardAnalytics from "./services/dashboardAnalytics";
 import { authenticate, requireRole, requireOEMAccess, auditLog, blockAdminDelete, hasStateAccess, userPartnerIds } from "./middleware";
 import { registerNotifyRoutes } from "./services/notify/routes";
 import { isEnabled as notifyEngineOn } from "./services/notify/engine";
+import { LoginThrottle, throttleIp, normalizeLoginIdentifier } from "./services/loginThrottle";
+import { planProfileDataUpdate, planEmailChange, planContactEmailSync, type EmailRuleDeps } from "./services/profileDataUpdate";
+import { directorLoginEmailsFromEnv } from "./services/erpDirectorLogin";
+
+// One per process: attempt counters for POST /api/auth/login. Director login
+// emails are kept in a separate bucket that is always counted, never evicted.
+const loginThrottle = new LoginThrottle({
+  isProtected: (identifier) => directorLoginEmailsFromEnv().has(identifier),
+});
+
+// Self-service email changes: case-insensitive uniqueness against every OTHER
+// account, and Director login emails (VAS_DIRECTOR_EMAILS) are reserved.
+function emailRuleDeps(userId: string): EmailRuleDeps {
+  return {
+    emailInUseByOther: async (email) =>
+      (await storage.getUsersByEmailInsensitive(email)).some((u) => u.id !== userId),
+    isDirectorEmail: (email) => directorLoginEmailsFromEnv().has(email),
+  };
+}
 import { ObjectStorageService, ObjectNotFoundError } from "./objectStorage";
 import { generateOTP, hashOTP, verifyOTP, getOTPExpiry } from "./utils/otp";
 import multer from "multer";
@@ -309,11 +328,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Email and password required" });
       }
 
+      // Brute-force throttle: 5 / 15 min per identifier, 20 / 15 min per client
+      // IP. The attempt is counted HERE, before the password (and before any
+      // ERP call on the Director path), so parallel requests cannot all slip
+      // through; a successful login refunds it.
+      const throttleId = normalizeLoginIdentifier(email);
+      const throttleClientIp = throttleIp(req.ip);
+      const gate = loginThrottle.attempt(throttleId, throttleClientIp);
+      if (gate.blocked) {
+        const minutes = Math.ceil(gate.retryAfterSec / 60);
+        res.setHeader("Retry-After", String(gate.retryAfterSec));
+        return res.status(429).json({
+          error: `Too many sign-in attempts. Please try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
+          retryAfter: gate.retryAfterSec,
+        });
+      }
+
       const result = await authService.login({ email, password, oemId });
       
       if (!result) {
         return res.status(401).json({ error: "Invalid credentials" });
       }
+      loginThrottle.recordSuccess(throttleId, throttleClientIp);
 
       // Smart bi-directional contact sync: Organization values are source of truth
       if (result.user) {
@@ -433,6 +469,34 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error('Error fetching user:', error);
       res.status(500).json({ error: 'Failed to fetch user data' });
+    }
+  });
+
+  // Sliding session. Tokens are stateless and last 7 days with no way to renew
+  // them, so an installer part-way through a job could have their session die
+  // under them — surfacing as a cryptic 401 on whatever they clicked next,
+  // usually a photo upload. `authenticate` means this only ever extends a
+  // session that is still valid: an already-expired token gets 401 here just
+  // like anywhere else, so this widens no authentication hole. Logout is
+  // unchanged (it is client-side only; these tokens have never been revocable).
+  app.post("/api/auth/refresh", authenticate, async (req, res) => {
+    // A "view as" token is never renewed: refreshTokenForUserId would mint a
+    // plain 7-day token for the VIEWED user, dropping the impersonation claims —
+    // turning a 4h audited session into an unaudited login as that person.
+    // The client ignores a failed refresh, and the 4h expiry returns the admin.
+    if (req.user!.impersonatorId) {
+      return res.status(403).json({ error: 'View-as sessions are not renewed' });
+    }
+    try {
+      const refreshed = await authService.refreshTokenForUserId(req.user!.id);
+      if (!refreshed) {
+        return res.status(401).json({ error: 'User not found or inactive' });
+      }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+      res.json(refreshed);
+    } catch (error) {
+      console.error('Token refresh error:', error);
+      res.status(500).json({ error: 'Failed to refresh session' });
     }
   });
 
@@ -716,12 +780,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
 
-      // Check if email is already used by another user (excluding placeholder emails)
-      if (email && !email.includes('@placeholder.local')) {
-        const existingEmailUser = await storage.getUserByEmail(email);
-        if (existingEmailUser && existingEmailUser.id !== userId) {
-          return res.status(400).json({ error: "This email is already registered with another account" });
-        }
+      // Email: the address was verified in the previous step, so only ADMIN /
+      // SUPER_ADMIN may change it here (case-insensitive uniqueness, never a
+      // Director login email, stored lower-cased). See services/profileDataUpdate.ts.
+      const emailPlan = await planEmailChange(user, email, emailRuleDeps(userId), { allowPlaceholderReplacement: false });
+      if (!emailPlan.ok) {
+        return res.status(emailPlan.status).json({ error: emailPlan.error });
       }
 
       // Check if phone is already used by another user
@@ -735,7 +799,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Update profile as completed
       await storage.updateUser(userId, { 
         profileCompleted: true,
-        email: email || user.email,
+        email: emailPlan.email ?? user.email,
+        // An admin's changed email is unverified, as in update-profile-data.
+        ...(emailPlan.email !== undefined ? { emailVerified: false } : {}),
         phone: phone || user.phone
       });
 
@@ -795,16 +861,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "User not found" });
       }
 
-      // Update email and/or phone (will need to verify after)
-      const updates: any = {};
-      if (email && email !== user.email) {
-        updates.email = email;
-        updates.emailVerified = false; // Reset verification if email changes
+      // Update email and/or phone (will need to verify after). Only ADMIN /
+      // SUPER_ADMIN may change their email, or anyone replacing a placeholder
+      // email (see services/profileDataUpdate.ts).
+      const plan = await planProfileDataUpdate(user, { email, phone }, emailRuleDeps(userId));
+      if (!plan.ok) {
+        return res.status(plan.status).json({ error: plan.error });
       }
-      if (phone && phone !== user.phone) {
-        updates.phone = phone;
-        updates.phoneVerified = false; // Reset verification if phone changes
-      }
+      const updates: any = plan.updates;
 
       if (Object.keys(updates).length > 0) {
         await storage.updateUser(userId, updates);
@@ -1711,6 +1775,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
         
         const { resetPasswordData, oemIds, adminOemId, ...dealershipData } = req.body;
+
+        // contactEmail is copied into the dealership admin's users.email below
+        // (and again at login), so check it BEFORE anything is written: valid,
+        // not a Director login email, not used by another account (any case).
+        let contactEmailForUser: string | null | undefined = undefined;
+        if (dealershipData.contactEmail !== undefined) {
+          // (getUsers: the getUsersByDealership used by the sync below does not exist on storage)
+          const [orgAdmin = null] = await storage.getUsers({ dealershipId: id, role: 'DEALERSHIP_ADMIN' });
+          const contactPlan = await planContactEmailSync(orgAdmin, dealershipData.contactEmail, emailRuleDeps(orgAdmin?.id ?? ''));
+          if (!contactPlan.ok) {
+            return res.status(contactPlan.status).json({ error: contactPlan.error });
+          }
+          contactEmailForUser = contactPlan.email;
+          if (contactPlan.email) dealershipData.contactEmail = contactPlan.email;
+        }
         
         // Update dealership data
         const dealership = await storage.updateDealership(id, dealershipData);
@@ -1728,10 +1807,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           if (dealershipAdmin) {
             const updateData: any = {};
             
-            // Sync contactEmail to user's email if provided
-            if (dealershipData.contactEmail !== undefined) {
-              updateData.email = dealershipData.contactEmail;
-              updateData.emailVerified = !!dealershipData.contactEmail;
+            // Sync contactEmail to user's email if provided (checked above)
+            if (contactEmailForUser !== undefined) {
+              updateData.email = contactEmailForUser;
+              updateData.emailVerified = !!contactEmailForUser;
             }
             
             // Sync contactPhone to user's phone if provided
@@ -2311,6 +2390,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }
         }
         
+        // contactEmail is copied into the showroom manager's users.email below
+        // (and again at login), so check it BEFORE anything is written: valid,
+        // not a Director login email, not used by another account (any case).
+        let contactEmailForUser: string | null | undefined = undefined;
+        if (showroomData.contactEmail !== undefined) {
+          // (getUsers: the getUsersByShowroom used by the sync below does not exist on storage)
+          const [orgManager = null] = await storage.getUsers({ showroomId: id, role: 'SHOWROOM_MANAGER' });
+          const contactPlan = await planContactEmailSync(orgManager, showroomData.contactEmail, emailRuleDeps(orgManager?.id ?? ''));
+          if (!contactPlan.ok) {
+            return res.status(contactPlan.status).json({ error: contactPlan.error });
+          }
+          contactEmailForUser = contactPlan.email;
+          if (contactPlan.email) showroomData.contactEmail = contactPlan.email;
+        }
+
         // Update showroom data
         const showroom = await storage.updateShowroom(id, showroomData);
         
@@ -2327,10 +2421,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           if (showroomManager) {
             const updateData: any = {};
             
-            // Sync contactEmail to user's email if provided
-            if (showroomData.contactEmail !== undefined) {
-              updateData.email = showroomData.contactEmail;
-              updateData.emailVerified = !!showroomData.contactEmail;
+            // Sync contactEmail to user's email if provided (checked above)
+            if (contactEmailForUser !== undefined) {
+              updateData.email = contactEmailForUser;
+              updateData.emailVerified = !!contactEmailForUser;
             }
             
             // Sync contactPhone to user's phone if provided
@@ -10430,33 +10524,6 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("Test email error:", error);
       res.status(500).json({ error: "Failed to send test email" });
-    }
-  });
-
-  // Send test password reset email directly to jaggi13js@gmail.com
-  app.post("/api/test-password-reset", async (req, res) => {
-    try {
-      const testEmail = "jaggi13js@gmail.com";
-      const testToken = "test_token_123456789abcdef";
-      
-      const success = await emailService.sendPasswordResetEmail(
-        testEmail,
-        testToken,
-        "Test User"
-      );
-
-      if (success) {
-        res.json({ 
-          message: "Test password reset email sent successfully to " + testEmail,
-          testToken: testToken,
-          note: "This is a test email with test data. In production, use /api/auth/forgot-password"
-        });
-      } else {
-        res.status(500).json({ error: "Failed to send test password reset email" });
-      }
-    } catch (error) {
-      console.error("Test password reset email error:", error);
-      res.status(500).json({ error: "Failed to send test password reset email" });
     }
   });
 

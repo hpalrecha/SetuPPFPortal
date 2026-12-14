@@ -42,9 +42,21 @@ export default function LoginPage() {
       GA4Events.login('username');
       setLocation("/dashboard");
     } catch (error) {
+      // 429 = too many failed attempts; show the server's "try again in N minutes".
+      const message = error instanceof Error ? error.message : "";
+      let throttled = "";
+      if (message.startsWith("429:")) {
+        throttled = message.slice(4).trim();
+        try {
+          const parsed = JSON.parse(throttled);
+          throttled = typeof parsed?.error === "string" ? parsed.error : "Too many sign-in attempts. Please try again later.";
+        } catch {
+          /* already plain text */
+        }
+      }
       toast({
         title: "Login Failed",
-        description: "Invalid credentials. Please try again.",
+        description: throttled || "Invalid credentials. Please try again.",
         variant: "destructive"
       });
     } finally {
