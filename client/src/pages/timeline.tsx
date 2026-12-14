@@ -15,6 +15,7 @@ import {
   FileText, BellOff, ArrowUpRight, Sparkles, Users, XCircle, Pencil, CircleDot, Layers,
   Receipt, Building2, Store, ArrowRight,
 } from "lucide-react";
+import { NotificationMatrix } from "@/components/timeline/notification-matrix";
 
 const fmtDateTime = (d?: string | null) =>
   d ? new Date(d).toLocaleString(undefined, { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '—';
@@ -693,7 +694,7 @@ export default function TimelinePage() {
   const [status, setStatus] = useState('all');
   const [showroom, setShowroom] = useState('all');
   const [selectedWorkOrderId, setSelectedWorkOrderId] = useState<string | null>(null);
-  const [view, setView] = useState<'flow' | 'orders'>('flow');
+  const [view, setView] = useState<'flow' | 'matrix' | 'orders'>('matrix');
 
   const { data, isLoading } = useQuery<any[]>({
     queryKey: ['/api/work-orders'],
@@ -756,6 +757,14 @@ export default function TimelinePage() {
         </button>
         <button
           type="button"
+          onClick={() => setView('matrix')}
+          className={`px-3 py-1.5 rounded-md font-medium transition-colors ${view === 'matrix' ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+          data-testid="toggle-matrix"
+        >
+          Notification matrix
+        </button>
+        <button
+          type="button"
           onClick={() => setView('orders')}
           className={`px-3 py-1.5 rounded-md font-medium transition-colors ${view === 'orders' ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
           data-testid="toggle-orders"
@@ -764,7 +773,16 @@ export default function TimelinePage() {
         </button>
       </div>
 
-      {view === 'flow' ? (
+      {view === 'matrix' ? (
+        <>
+          <p className="text-sm text-muted-foreground">
+            Notification center design — for each work-order / job-card status: which of the three parties
+            (<span className="font-medium">Company</span>, <span className="font-medium">Detailer</span>, <span className="font-medium">Dealership</span>)
+            is told, at which level of their hierarchy, on which channel, and how long before it escalates up the ladder.
+          </p>
+          <NotificationMatrix />
+        </>
+      ) : view === 'flow' ? (
         <>
           <p className="text-sm text-muted-foreground">
             My <span className="font-medium">corrected</span> understanding of the end-to-end job-card lifecycle — for you

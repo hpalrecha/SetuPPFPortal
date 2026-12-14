@@ -1,3 +1,4 @@
+import { isEnabled as notifyEngineOn } from './notify/engine';
 import { storage } from '../storage';
 import { pricingService } from './pricingService';
 import { commissionService } from './commissionService';
@@ -128,7 +129,8 @@ export class JobCardService {
         const vehicleModel = await storage.getVehicleModel(workOrder.vehicleModelId);
         const jobCardLink = `${process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : 'http://localhost:5000'}/job-cards/${updatedJobCard.id}`;
         
-        if (showroom?.email) {
+        // Lifecycle emails belong to the notification engine when it is on.
+        if (showroom?.email && !notifyEngineOn()) {
           await emailService.sendJobCardCompletionNotification(
             showroom.email,
             {

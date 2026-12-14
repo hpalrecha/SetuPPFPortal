@@ -1349,3 +1349,73 @@ export const systemSettings = pgTable("system_settings", {
 export const insertSystemSettingSchema = createInsertSchema(systemSettings).omit({ id: true, updatedAt: true });
 export type InsertSystemSetting = z.infer<typeof insertSystemSettingSchema>;
 export type SystemSetting = typeof systemSettings.$inferSelect;
+
+// ---------------------------------------------------------------------------
+// Notification engine (server/services/notify). Engine-owned tables: nothing else writes here.
+// ---------------------------------------------------------------------------
+
+// Outbox: every message the engine decides to send is one row. Workers claim rows with
+// FOR UPDATE SKIP LOCKED, so several ticks / processes can drain it at once without
+// double-sending. dedupKey makes enqueueing idempotent (event path + reconcile path + retries).
+// status: PENDING → SENDING → SENT | SKIPPED | DEAD (after maxAttempts failures).
+export const notifyOutbox = pgTable("notify_outbox", {
+  id: uuid("id").primaryKey().default(sql`gen_random_uuid()`),
+  dedupKey: text("dedup_key").notNull().unique(),
+  ruleId: text("rule_id").notNull(),
+  eventType: text("event_type").notNull(),
+  entityType: text("entity_type").notNull(),          // job_card | work_order
+  entityId: text("entity_id").notNull(),
+  channel: text("channel").notNull(),                 // EMAIL | WHATSAPP | PUSH
+  recipientUserId: uuid("recipient_user_id"),
+  recipientName: text("recipient_name"),
+  recipientAddress: text("recipient_address"),        // email / phone (for non-user contacts like the customer)
+  payload: jsonb("payload").notNull(),                // rendered title/body/template + guard
+  status: text("status").notNull().default("PENDING"),
+  attempts: integer("attempts").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(5),
+  nextAttemptAt: timestamp("next_attempt_at").notNull().defaultNow(),
+  lockedUntil: timestamp("locked_until"),
+  lastError: text("last_error"),
+  sentAt: timestamp("sent_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (t) => ({
+  dueIdx: index("notify_outbox_due_idx").on(t.status, t.nextAttemptAt),
+  entityIdx: index("notify_outbox_entity_idx").on(t.entityType, t.entityId),
+}));
+export type NotifyOutboxRow = typeof notifyOutbox.$inferSelect;
+
+// Last status the engine has seen per entity, and since when. Gives every rule a reliable
+// "T = entered this status" anchor without adding columns to job_cards / work_orders.
+export const notifyEntityState = pgTable("notify_entity_state", {
+  entityType: text("entity_type").notNull(),
+  entityId: text("entity_id").notNull(),
+  status: text("status").notNull(),
+  since: timestamp("since").notNull(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ({
+  pk: unique("notify_entity_state_pk").on(t.entityType, t.entityId),
+}));
+
+// Rule overrides for the notification engine. A row either replaces a code default with the
+// same id, adds a new rule, or (enabled=false) switches one off. Editable at runtime via
+// /api/notify/rules — no deploy needed to change a status, channel, recipient or message.
+export const notifyRules = pgTable("notify_rules", {
+  id: text("id").primaryKey(),
+  rule: jsonb("rule"),                                // full rule JSON (null = keep the default, only toggle enabled)
+  enabled: boolean("enabled").notNull().default(true),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+// WhatsApp consent per phone (notification engine). One opt-out message per phone, ever.
+// status: CONSENT_SENDING → CONSENT_SENT → OPTED_IN | OPTED_OUT. OPTED_OUT stops WhatsApp only
+// (email / in-app keep going); no reply keeps WhatsApp on as usual.
+export const notifyContactPrefs = pgTable("notify_contact_prefs", {
+  phone: text("phone").primaryKey(),                  // normalised, e.g. 918871074581
+  status: text("status").notNull(),
+  consentSentAt: timestamp("consent_sent_at"),
+  repliedAt: timestamp("replied_at"),
+  reply: text("reply"),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+export type NotifyContactPref = typeof notifyContactPrefs.$inferSelect;

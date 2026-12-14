@@ -29,6 +29,8 @@ import { notificationService } from "./services/notificationService";
 import { runPendingJobCardReminders } from "./services/jobCardReminderService";
 import * as dashboardAnalytics from "./services/dashboardAnalytics";
 import { authenticate, requireRole, requireOEMAccess, auditLog, blockAdminDelete, hasStateAccess, userPartnerIds } from "./middleware";
+import { registerNotifyRoutes } from "./services/notify/routes";
+import { isEnabled as notifyEngineOn } from "./services/notify/engine";
 import { LoginThrottle, throttleIp, normalizeLoginIdentifier } from "./services/loginThrottle";
 import { planProfileDataUpdate, planEmailChange, planContactEmailSync, type EmailRuleDeps } from "./services/profileDataUpdate";
 import { directorLoginEmailsFromEnv } from "./services/erpDirectorLogin";
@@ -315,6 +317,8 @@ async function canAccessJobCard(user: any, jobCard: any): Promise<boolean> {
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
+  // Notification engine API (rules, signal, outbox, run, retry).
+  registerNotifyRoutes(app);
   // Authentication Routes
   app.post("/api/auth/login", async (req, res) => {
     try {
@@ -4944,7 +4948,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
             // 📧 Send email notifications in background
             try {
               const partner = await storage.getPartner(jobCard.partnerId);
-              if (partner?.email) {
+              // Lifecycle emails belong to the notification engine when it is on.
+              if (partner?.email && !notifyEngineOn()) {
                 await emailService.sendJobCardApprovalNotification(
                   partner.email,
                   {
@@ -4984,7 +4989,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               
               // Send professional email to stakeholders using the same template
               for (const stakeholder of stakeholders) {
-                if (stakeholder.email) {
+                if (stakeholder.email && !notifyEngineOn()) {
                   await emailService.sendJobCardApprovalNotification(
                     stakeholder.email,
                     {
@@ -6310,7 +6315,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const jobCardLink = `${process.env.REPLIT_DEV_DOMAIN ? `https://${process.env.REPLIT_DEV_DOMAIN}` : 'http://localhost:5000'}/job-cards/${jobCard.id}`;
           
           for (const stakeholder of stakeholders) {
-            if (stakeholder.email) {
+            if (stakeholder.email && !notifyEngineOn()) {
               await emailService.sendJobCardCompletionNotification(
                 stakeholder.email,
                 {

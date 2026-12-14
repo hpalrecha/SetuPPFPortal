@@ -37,8 +37,9 @@ export class WhatsAppService {
   }
 
   private initialize() {
+    // P91INDIA_TOKEN = the P91 India System User token (preferred); META_WABA_ACCESS_TOKEN is the older name.
+    const META_WABA_ACCESS_TOKEN = process.env.P91INDIA_TOKEN || process.env.META_WABA_ACCESS_TOKEN;
     const {
-      META_WABA_ACCESS_TOKEN,
       META_WABA_PHONE_NUMBER_ID,
       META_WABA_BUSINESS_ACCOUNT_ID,
       META_WABA_API_VERSION = 'v18.0'

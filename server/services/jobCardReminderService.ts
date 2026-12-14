@@ -1,6 +1,7 @@
 import { storage } from '../storage';
 import { notificationService } from './notificationService';
 import type { JobCard, User } from '@shared/schema';
+import * as notifyEngine from './notify/engine';
 
 // Statuses whose next action is owned by the PARTNER side. Reminder goes to the
 // assigned installer (lowest authority); if none, the partner's admin(s).
@@ -147,6 +148,8 @@ export async function runPendingJobCardReminders(): Promise<ReminderSweepResult>
 //   REMINDER_ENABLED = 'false'  -> disable entirely
 //   REMINDER_HOUR    = 0..23    -> daily run hour (default 9)
 export function startPendingReminderScheduler(): void {
+  // Replaced by the notification engine's daily digest (one email per admin, not one per card).
+  if (notifyEngine.isEnabled()) { notifyEngine.start(); return; }
   if (process.env.REMINDER_ENABLED === 'false') {
     console.log('[jobCardReminders] scheduler disabled (REMINDER_ENABLED=false)');
     return;

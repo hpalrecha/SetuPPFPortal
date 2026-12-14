@@ -3,6 +3,7 @@ import type { WorkOrder, JobCard, User } from '@shared/schema';
 import { whatsappService } from './whatsapp-service';
 import { emailService } from './email-service';
 import { logNotification, type NotificationContext } from './notificationLog';
+import * as notifyEngine from './notify/engine';
 
 // Derive log context (event type + related entity) from a notification payload's data blob.
 function contextFromPayload(userId: string, payload: NotificationPayload, user?: { name?: string } | null): NotificationContext {
@@ -220,6 +221,8 @@ export class NotificationService {
 
   // Work Order Notifications
   async sendWorkOrderCreated(workOrder: WorkOrder): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('work_order', workOrder.id); return; }
     const user = await storage.getUser(workOrder.createdByUserId);
     if (!user) return;
 
@@ -235,6 +238,8 @@ export class NotificationService {
   }
 
   async sendWorkOrderSubmitted(workOrder: WorkOrder): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('work_order', workOrder.id); return; }
     const admins = await this.getUsersByRole(
       ['OEM_ADMIN', 'DEALERSHIP_ADMIN'], 
       {
@@ -258,6 +263,8 @@ export class NotificationService {
   }
 
   async sendWorkOrderAssigned(workOrder: WorkOrder, partnerId: string): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('work_order', workOrder.id); return; }
     const partnerMembers = await this.getPartnerMembers(partnerId);
     
     const payload: NotificationPayload = {
@@ -292,6 +299,8 @@ export class NotificationService {
   // Job Card Notifications
   // 1. Job Card Created - Send WhatsApp & Email to Assigned Partner
   async sendJobCardCreated(jobCard: JobCard): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCard.id); return; }
     const workOrder = await storage.getWorkOrder(jobCard.workOrderId);
     if (!workOrder) return;
 
@@ -378,6 +387,8 @@ export class NotificationService {
 
   // 2. Job Card Completed (Status: APPROVED) - Send WhatsApp to Order Placer
   async sendJobCardCompleted(jobCard: JobCard): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCard.id); return; }
     console.log(`🔔 sendJobCardCompleted called for job card ${jobCard.id}`);
     
     const workOrder = await storage.getWorkOrder(jobCard.workOrderId);
@@ -438,6 +449,8 @@ export class NotificationService {
   }
 
   async sendJobCardAcknowledged(jobCard: JobCard): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCard.id); return; }
     const workOrder = await storage.getWorkOrder(jobCard.workOrderId);
     if (!workOrder) return;
 
@@ -459,6 +472,8 @@ export class NotificationService {
   }
 
   async sendJobCardScheduled(jobCard: JobCard): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCard.id); return; }
     const workOrder = await storage.getWorkOrder(jobCard.workOrderId);
     if (!workOrder) return;
 
@@ -495,6 +510,8 @@ export class NotificationService {
   }
 
   async sendJobCardStarted(jobCard: JobCard): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCard.id); return; }
     const workOrder = await storage.getWorkOrder(jobCard.workOrderId);
     if (!workOrder) return;
 
@@ -517,6 +534,8 @@ export class NotificationService {
 
   // 3. Job Card Pending Approval - Send WhatsApp to Order Placer
   async sendJobCardPendingApproval(jobCard: JobCard): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCard.id); return; }
     const workOrder = await storage.getWorkOrder(jobCard.workOrderId);
     if (!workOrder) return;
 
@@ -556,6 +575,8 @@ export class NotificationService {
 
   // 4. Job Card Approved - Send WhatsApp to Assigned Partner
   async sendJobCardApproved(jobCard: JobCard): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCard.id); return; }
     const workOrder = await storage.getWorkOrder(jobCard.workOrderId);
     if (!workOrder) return;
 
@@ -595,6 +616,8 @@ export class NotificationService {
 
   // 5. Job Card Rejected - Send WhatsApp to Assigned Partner
   async sendJobCardRejected(jobCard: JobCard): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCard.id); return; }
     const workOrder = await storage.getWorkOrder(jobCard.workOrderId);
     if (!workOrder) return;
 
@@ -633,6 +656,8 @@ export class NotificationService {
   }
 
   async sendJobCardReworkRequested(jobCard: JobCard): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCard.id); return; }
     const partnerMembers = await this.getPartnerMembers(jobCard.partnerId);
     
     await this.sendBulkNotification(
@@ -653,6 +678,8 @@ export class NotificationService {
 
   // 6. Job Card Assigned to Installer Team Member - Send WhatsApp & Email
   async sendJobCardAssignedToInstaller(jobCard: JobCard, installerId: string): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCard.id); return; }
     const workOrder = await storage.getWorkOrder(jobCard.workOrderId);
     if (!workOrder) return;
 
@@ -720,6 +747,8 @@ export class NotificationService {
   // tag drives both the bell deep-link (relatedEntityId = job card) and the
   // once-per-day dedup check in the reminder sweep.
   async sendJobCardPendingReminder(jobCard: JobCard, recipientUserId: string): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { /* replaced by the engine's daily digest */ return; }
     const workOrder = jobCard.workOrderId ? await storage.getWorkOrder(jobCard.workOrderId).catch(() => null) : null;
     const vehicleModel = workOrder?.vehicleModelId
       ? await storage.getVehicleModel(workOrder.vehicleModelId).catch(() => null)
@@ -754,6 +783,8 @@ export class NotificationService {
     entityId: string, 
     overdueDuration: string
   ): Promise<void> {
+    // Notification engine owns this event now (NOTIFY_ENGINE=legacy restores the old path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', entityId); return; }
     let targetUsers: User[] = [];
     let alertData: NotificationPayload;
 
@@ -923,6 +954,8 @@ export class NotificationService {
   }
 
   async notifyStakeholders(eventType: string, workOrder: WorkOrder): Promise<void> {
+    // Notification engine owns stakeholder messages now (NOTIFY_ENGINE=legacy restores this path).
+    if (notifyEngine.isEnabled()) { notifyEngine.signal('work_order', workOrder.id); return; }
     // Send email notifications to relevant stakeholders based on event type
     try {
       // Fetch vehicle model and service names first
