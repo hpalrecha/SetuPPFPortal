@@ -5,6 +5,7 @@ import { db } from '../db';
 import { jobCards, jobReminders } from '@shared/schema';
 import { and, eq, inArray, isNull, isNotNull } from 'drizzle-orm';
 import { notifyPre3h, notifyAtTime, notifyCheckupDue } from './jobCardNotifications';
+import * as notifyEngine from './notify/engine';
 
 const TICK_MINUTES = Number(process.env.REMINDER_TICK_MINUTES || 5);
 const PRE_HOURS = Number(process.env.REMINDER_PRE_HOURS || 3);
@@ -93,6 +94,8 @@ export async function runOnce(opts: { dryRun?: boolean } = {}): Promise<RunSumma
 }
 
 export function start(): void {
+  // The notification engine runs its own tick (timed reminders + escalations + outbox).
+  if (notifyEngine.isEnabled()) { notifyEngine.start(); return; }
   if (!ENABLED) {
     console.log('⏰ Reminder scheduler disabled (REMINDERS_ENABLED=false)');
     return;

@@ -12,6 +12,7 @@ import { notificationService } from './notificationService';
 import { emailService } from './email-service';
 import { whatsappService } from './whatsapp-service';
 import { getTemplate, fillTemplate } from './notificationTemplates';
+import * as notifyEngine from './notify/engine';
 
 function baseUrl(): string {
   if (process.env.PRODUCTION_URL) return process.env.PRODUCTION_URL;
@@ -109,6 +110,7 @@ async function notifyShowroomContact(
 
 // #3 — On acknowledge, send the "assigned to your team" message to the assigned installer/detailer.
 export async function notifyAcknowledged(jobCardId: string): Promise<void> {
+  if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCardId); return; }
   const ctx = await loadContext(jobCardId);
   if (!ctx) return;
   const { jobCard, workOrder, service, showroom, vehicleDetails, link } = ctx;
@@ -143,6 +145,7 @@ export async function notifyAcknowledged(jobCardId: string): Promise<void> {
 
 // #4 — On schedule, notify showroom/salesperson + partner admin + assigned team (internal + external).
 export async function notifyScheduled(jobCardId: string): Promise<void> {
+  if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCardId); return; }
   const ctx = await loadContext(jobCardId);
   if (!ctx) return;
   const { jobCard, workOrder, vehicleDetails, showroom } = ctx;
@@ -168,6 +171,7 @@ export async function notifyScheduled(jobCardId: string): Promise<void> {
 
 // Cluster 2 — On reschedule, notify both parties (partner admin + staff + showroom/salesperson).
 export async function notifyRescheduled(jobCardId: string): Promise<void> {
+  if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCardId); return; }
   const ctx = await loadContext(jobCardId);
   if (!ctx) return;
   const { jobCard, workOrder, vehicleDetails, showroom } = ctx;
@@ -200,6 +204,7 @@ export async function notifyRescheduled(jobCardId: string): Promise<void> {
 // #4 — On complete, notify EVERYONE (customer + showroom/sales + team + partner) on mail + WhatsApp,
 // with the 15-day rework-buffer + car-checkup message.
 export async function notifyCompletedCustomer(jobCardId: string): Promise<void> {
+  if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCardId); return; }
   const ctx = await loadContext(jobCardId);
   if (!ctx) return;
   const { jobCard, workOrder, partner, service, vehicleDetails } = ctx;
@@ -243,6 +248,7 @@ export async function notifyCompletedCustomer(jobCardId: string): Promise<void> 
 
 // #10 — On rework, email partner admin + assignee with reason + affected parts + assign-to.
 export async function notifyRework(jobCardId: string): Promise<void> {
+  if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCardId); return; }
   const ctx = await loadContext(jobCardId);
   if (!ctx) return;
   const { jobCard, workOrder, vehicleDetails, link } = ctx;
@@ -286,6 +292,7 @@ export async function notifyRework(jobCardId: string): Promise<void> {
 
 // #11 — On approve, email the allocated team + partner admin/super admin + showroom/salesperson.
 export async function notifyApproved(jobCardId: string): Promise<void> {
+  if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCardId); return; }
   const ctx = await loadContext(jobCardId);
   if (!ctx) return;
   const { jobCard, workOrder, vehicleDetails } = ctx;
@@ -304,6 +311,7 @@ export async function notifyApproved(jobCardId: string): Promise<void> {
 
 // #5 — 3 hours before the appointment: arrival check to supply, car-ready check to demand.
 export async function notifyPre3h(jobCardId: string): Promise<void> {
+  if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCardId); return; }
   const ctx = await loadContext(jobCardId);
   if (!ctx) return;
   const { jobCard, workOrder, vehicleDetails, showroom } = ctx;
@@ -338,6 +346,7 @@ export async function notifyPre3h(jobCardId: string): Promise<void> {
 
 // 15-day checkup due: remind the partner admin + demand contacts to schedule the checkup.
 export async function notifyCheckupDue(jobCardId: string): Promise<void> {
+  if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCardId); return; }
   const ctx = await loadContext(jobCardId);
   if (!ctx) return;
   const { jobCard, workOrder, vehicleDetails } = ctx;
@@ -355,6 +364,7 @@ export async function notifyCheckupDue(jobCardId: string): Promise<void> {
 
 // #6 — at the scheduled time: confirm arrival (team + showroom + partner admin/super admin).
 export async function notifyAtTime(jobCardId: string): Promise<void> {
+  if (notifyEngine.isEnabled()) { notifyEngine.signal('job_card', jobCardId); return; }
   const ctx = await loadContext(jobCardId);
   if (!ctx) return;
   const { jobCard, workOrder, vehicleDetails } = ctx;
