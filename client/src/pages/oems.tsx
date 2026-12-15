@@ -1,3 +1,4 @@
+import { CardPhoto } from "@/components/PhotoUploadField";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -234,7 +235,8 @@ export default function OEMsPage() {
           </div>
         ) : (
           filteredOEMs.map((oem) => (
-            <Card key={oem.id} data-testid={`card-oem-${oem.id}`}>
+            <Card key={oem.id} data-testid={`card-oem-${oem.id}`} className="overflow-hidden">
+              <CardPhoto url={oem.photoUrl} fallback={Building2} />
               <CardContent className="p-6">
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-center space-x-3">

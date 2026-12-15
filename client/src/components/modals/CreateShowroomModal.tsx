@@ -1,3 +1,4 @@
+import { PhotoUploadField } from "@/components/PhotoUploadField";
 import { useState, useEffect, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -128,6 +129,10 @@ export function CreateShowroomModal({
   const [dealershipSearch, setDealershipSearch] = useState("");
   const [dealershipSearchOpen, setDealershipSearchOpen] = useState(false);
   const isEditing = !!showroom;
+
+  // Photo is kept outside react-hook-form; it is added to the payload as photoUrl on submit.
+  const [photoUrl, setPhotoUrl] = useState<string | null>(showroom?.photoUrl ?? null);
+  useEffect(() => { if (open) setPhotoUrl(showroom?.photoUrl ?? null); }, [showroom, open]);
 
   const form = useForm<ShowroomFormData>({
     resolver: zodResolver(showroomSchema),
@@ -351,6 +356,7 @@ export function CreateShowroomModal({
       // Prepare request body with admin user data if creating user or password reset data
       const requestBody = {
         ...data,
+        photoUrl,
         billToAddress,
         shipToAddress,
         ...(data.createUser && !isEditing ? {
@@ -420,6 +426,7 @@ export function CreateShowroomModal({
 
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <PhotoUploadField value={photoUrl} onChange={setPhotoUrl} label="Showroom photo" testId="showroom-photo" />
             {/* Basic Information */}
             <div className="space-y-4">
               <h3 className="text-lg font-medium">Basic Information</h3>

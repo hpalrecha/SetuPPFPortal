@@ -130,6 +130,7 @@ export const oems = pgTable("oems", {
   billToAddress: jsonb("bill_to_address"),
   billJobsDirectlyToOem: boolean("bill_jobs_directly_to_oem").default(false),
   active: boolean("active").default(true),
+  photoUrl: text("photo_url"), // logo / photo shown on the card (uploaded via /api/objects/upload-file)
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow()
 });
@@ -152,6 +153,7 @@ export const dealerships = pgTable("dealerships", {
   billToAddress: jsonb("bill_to_address"),
   billDirectlyToDealership: boolean("bill_directly_to_dealership").default(false),
   active: boolean("active").default(true),
+  photoUrl: text("photo_url"), // logo / photo shown on the card (uploaded via /api/objects/upload-file)
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow()
 }, (table) => {
@@ -190,6 +192,7 @@ export const showrooms = pgTable("showrooms", {
   shipToAddress: jsonb("ship_to_address"),
   billDirectlyToShowroom: boolean("bill_directly_to_showroom").default(false),
   active: boolean("active").default(true),
+  photoUrl: text("photo_url"), // logo / photo shown on the card (uploaded via /api/objects/upload-file)
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow()
 }, (table) => {

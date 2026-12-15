@@ -1,3 +1,5 @@
+import { CardPhoto } from "@/components/PhotoUploadField";
+import { dealershipPartner } from "@/lib/partner-allocation";
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -107,7 +109,9 @@ export default function DealershipsPage() {
   // Fetch allocations to show assigned partners
   const { data: allocations = [] } = useQuery<any[]>({
     queryKey: ["/api/allocations"],
-    staleTime: 300000, // Cache for 5 minutes - allocation data doesn't change often
+    // Short cache: a partner assigned a moment ago must not show as "Not assigned" for 5 minutes.
+    staleTime: 30000,
+    refetchOnMount: 'always',
     queryFn: async () => {
       const response = await fetch('/api/allocations', {
         headers: {
@@ -121,14 +125,8 @@ export default function DealershipsPage() {
     enabled: canAccessDealerships
   });
 
-  // Helper function to get assigned partner for a dealership
-  const getAssignedPartner = (dealershipId: string) => {
-    return allocations.find(allocation => 
-      allocation.level === 'DEALERSHIP' && 
-      allocation.levelId === dealershipId && 
-      allocation.active
-    );
-  };
+  // Highest-priority active dealership-level allocation (same rule as auto-assignment).
+  const getAssignedPartner = (dealershipId: string) => dealershipPartner(allocations, dealershipId);
 
   const handleAddDealership = () => {
     setEditingDealership(null);
@@ -414,7 +412,8 @@ export default function DealershipsPage() {
           </div>
         ) : (
           dealerships.map((dealership) => (
-            <Card key={dealership.id} data-testid={`card-dealership-${dealership.id}`}>
+            <Card key={dealership.id} data-testid={`card-dealership-${dealership.id}`} className="overflow-hidden">
+              <CardPhoto url={dealership.photoUrl} fallback={Store} />
               <CardContent className="p-6">
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-center space-x-3">

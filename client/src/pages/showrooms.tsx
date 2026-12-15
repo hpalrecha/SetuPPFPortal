@@ -1,3 +1,5 @@
+import { CardPhoto } from "@/components/PhotoUploadField";
+import { showroomPartner } from "@/lib/partner-allocation";
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -7,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Plus, Edit, Trash2, MapPin, Phone, Users, Handshake, Search, Filter, Upload, Check, ChevronsUpDown } from "lucide-react";
+import { Plus, Edit, Trash2, Store, MapPin, Phone, Users, Handshake, Search, Filter, Upload, Check, ChevronsUpDown } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { useDebounce } from "@/hooks/use-debounce";
@@ -156,18 +158,14 @@ export default function ShowroomsPage() {
       if (!response.ok) throw new Error('Failed to fetch allocations');
       return response.json();
     },
-    staleTime: 300000, // Cache for 5 minutes - allocation data doesn't change often
+    // Short cache: a partner assigned a moment ago must not show as "Not assigned" for 5 minutes.
+    staleTime: 30000,
+    refetchOnMount: 'always',
     enabled: canAccessShowrooms
   });
 
-  // Helper function to get assigned partner for a showroom
-  const getAssignedPartner = (showroomId: string) => {
-    return allocations.find(allocation => 
-      allocation.level === 'SHOWROOM' && 
-      allocation.levelId === showroomId && 
-      allocation.active
-    );
-  };
+  // Partner the auto-assignment would pick: the showroom's own allocation, else its dealership's.
+  const getAssignedPartner = (showroom: any) => showroomPartner(allocations, showroom.id, showroom.dealershipId);
 
   const handleAddShowroom = () => {
     setEditingShowroom(null);
@@ -442,7 +440,8 @@ export default function ShowroomsPage() {
           </div>
         ) : (
           showrooms.map((showroom) => (
-            <Card key={showroom.id} data-testid={`card-showroom-${showroom.id}`}>
+            <Card key={showroom.id} data-testid={`card-showroom-${showroom.id}`} className="overflow-hidden">
+              <CardPhoto url={showroom.photoUrl} fallback={Store} />
               <CardContent className="p-6">
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex items-center space-x-3">
@@ -480,8 +479,11 @@ export default function ShowroomsPage() {
                     <Handshake className="h-4 w-4 mr-2" />
                     <span>
                       Partner: {(() => {
-                        const assignedPartner = getAssignedPartner(showroom.id);
-                        return assignedPartner ? assignedPartner.partner.displayName : 'Not assigned';
+                        const assigned = getAssignedPartner(showroom);
+                        if (!assigned) return 'Not assigned';
+                        return assigned.via === 'DEALERSHIP'
+                          ? <>{assigned.partner.displayName} <span className="text-xs opacity-70">(via dealership)</span></>
+                          : assigned.partner.displayName;
                       })()}
                     </span>
                   </div>

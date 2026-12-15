@@ -1,3 +1,4 @@
+import { PhotoUploadField } from "@/components/PhotoUploadField";
 import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -26,6 +27,7 @@ import {
 } from "@/components/ui/form";
 import { useToast } from "@/hooks/use-toast";
 import { useQuery } from "@tanstack/react-query";
+import { apiRequest } from "@/lib/queryClient";
 import {
   Select,
   SelectContent,
@@ -92,6 +94,10 @@ export function CreateOEMModal({
   const [isLoading, setIsLoading] = useState(false);
   const isEditing = !!oem;
 
+  // Photo is kept outside react-hook-form; it is added to the payload as photoUrl on submit.
+  const [photoUrl, setPhotoUrl] = useState<string | null>(oem?.photoUrl ?? null);
+  useEffect(() => { if (open) setPhotoUrl(oem?.photoUrl ?? null); }, [oem, open]);
+
   const form = useForm<OEMFormData>({
     resolver: zodResolver(oemSchema),
     defaultValues: {
@@ -119,7 +125,9 @@ export function CreateOEMModal({
   const { data: oemUsers } = useQuery({
     queryKey: ['/api/users', { oemId: oem?.id, role: 'OEM_ADMIN' }],
     enabled: isEditing && !!oem?.id,
-    queryFn: () => fetch(`/api/users?oemId=${oem?.id}&role=OEM_ADMIN`).then(res => res.json())
+    // apiRequest sends the login token; a bare fetch got a 401, which the session guard treats as
+    // "logged out" and redirects to /login (the OEM Edit button bug).
+    queryFn: async () => (await apiRequest('GET', `/api/users?oemId=${oem?.id}&role=OEM_ADMIN`)).json()
   });
 
   // Reset form when OEM data changes (for editing)
@@ -190,6 +198,7 @@ export function CreateOEMModal({
         contactEmail: data.contactEmail,
         contactPhone: data.contactPhone,
         address: data.address,
+        photoUrl,
         billToAddress,
         billJobsDirectlyToOem: data.billJobsDirectlyToOem,
         ...(data.resetPassword && isEditing ? {
@@ -268,6 +277,7 @@ export function CreateOEMModal({
 
         <Form {...form}>
           <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4">
+            <PhotoUploadField value={photoUrl} onChange={setPhotoUrl} label="OEM logo / photo" testId="oem-photo" />
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <FormField
                 control={form.control}

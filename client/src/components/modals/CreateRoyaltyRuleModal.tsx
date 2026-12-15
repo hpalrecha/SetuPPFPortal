@@ -84,10 +84,8 @@ export function CreateRoyaltyRuleModal({
   const { data: oems = [], isLoading: oemsLoading } = useQuery({
     queryKey: ["/api/oems"],
     queryFn: async () => {
-      const response = await fetch('/api/oems');
-      if (!response.ok) {
-        throw new Error('Failed to fetch OEMs');
-      }
+      // apiRequest sends the login token (a bare fetch 401s and the session guard logs the user out).
+      const response = await apiRequest('GET', '/api/oems');
       return response.json();
     }
   });
