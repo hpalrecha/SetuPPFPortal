@@ -1,4 +1,6 @@
 import { scopeJobCardsForRole, scopeWorkOrdersForRole } from './companyRoles';
+import { db } from './db';
+import { sql } from 'drizzle-orm';
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
 import path from "path";
@@ -2677,6 +2679,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           name: model.modelName,
           vehicleType: model.vehicleType || null,
           ppfQtyConsumption: model.ppfQtyConsumption || null,
+          photoUrl: model.photoUrl || null,
           variants: variants.map(v => ({
             id: v.id,
             name: v.variantName,
@@ -2698,6 +2701,30 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Note: Brand endpoints removed - OEM serves as Brand directly
 
 
+
+  // Vehicle Data Management dashboard: per-OEM counts of models / variants and how many models
+  // still miss an Estimated PPF Consumption or a photo. One query.
+  app.get("/api/vehicle-summary", authenticate, requireRole(['SUPER_ADMIN', 'ADMIN']), async (_req, res) => {
+    try {
+      const r = await db.execute(sql`
+        SELECT o.id, o.name,
+          COUNT(DISTINCT m.id)::int AS models,
+          COUNT(DISTINCT v.id)::int AS variants,
+          COUNT(DISTINCT m.id) FILTER (WHERE COALESCE(m.ppf_qty_consumption, 0) > 0)::int AS models_with_ppf,
+          COUNT(DISTINCT m.id) FILTER (WHERE m.photo_url IS NOT NULL AND m.photo_url <> '')::int AS models_with_photo,
+          ROUND(AVG(m.ppf_qty_consumption) FILTER (WHERE COALESCE(m.ppf_qty_consumption, 0) > 0), 1)::float AS avg_ppf
+        FROM oems o
+        LEFT JOIN vehicle_models m ON m.oem_id = o.id AND COALESCE(m.active, true)
+        LEFT JOIN vehicle_variants v ON v.model_id = m.id AND COALESCE(v.active, true)
+        WHERE COALESCE(o.active, true)
+        GROUP BY o.id, o.name
+        ORDER BY COUNT(DISTINCT m.id) DESC, o.name`);
+      res.json((r as any).rows ?? r);
+    } catch (error) {
+      console.error("Vehicle summary error:", error);
+      res.status(500).json({ error: "Failed to load vehicle summary" });
+    }
+  });
 
   // Vehicle Model Routes (now using oemId instead of brandId)
   app.get("/api/vehicle-models", authenticate, requireOEMAccess, async (req, res) => {
@@ -2969,10 +2996,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const rowNum = i + 2; // Excel row number (starting from 2, assuming row 1 is headers)
 
           try {
-            // Extract fields - model_name, vehicle_type, and variant_name (OEM is already specified)
-            const modelName = originalRow.model_name?.toString().trim();
-            const vehicleType = originalRow.vehicle_type?.toString().trim() || '';
-            const variantName = originalRow.variant_name?.toString().trim() || '';
+            // Extract fields (OEM is already specified). Headers are matched loosely, so
+            // "Estimated PPF Consumption (SFT)" and estimated_ppf_consumption_sft both work.
+            const norm: Record<string, any> = {};
+            for (const [k, v] of Object.entries(originalRow)) norm[k.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')] = v;
+            const modelName = norm.model_name?.toString().trim();
+            const vehicleType = norm.vehicle_type?.toString().trim().toUpperCase().replace(/\s+/g, '_') || '';
+            const variantName = norm.variant_name?.toString().trim() || '';
+            const ppfRaw = norm.estimated_ppf_consumption_sft ?? norm.ppf_consumption_sft ?? norm.ppf_qty_consumption;
+            const ppfText = ppfRaw === undefined || ppfRaw === null ? '' : String(ppfRaw).trim();
+            const ppf = ppfText === '' ? null : Number(ppfText);
+            if (ppf !== null && (!Number.isFinite(ppf) || ppf < 0)) {
+              results.errors.push({ row: rowNum, error: `Estimated PPF Consumption (SFT) must be a number, got "${ppfText}"`, data: originalRow });
+              continue;
+            }
 
             // Create a clean row object
             const cleanRowData = {
@@ -2997,18 +3034,26 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
             // Create model if it doesn't exist
             if (!model) {
-              const modelData = {
+              const modelData: any = {
                 oemId: oemId,
                 modelName: modelName,
                 vehicleType: vehicleType || null, // Add vehicle type from Excel
                 active: true
               };
+              if (ppf !== null) modelData.ppfQtyConsumption = ppf.toFixed(2);
               model = await storage.createVehicleModel(modelData);
 
               const oemResult = results.created.find(r => r.oem === oem.name);
               if (oemResult && !oemResult.models.includes(modelName)) {
                 oemResult.models.push(modelName);
               }
+            }
+
+            // Existing model: a PPF value in the sheet fills / updates its consumption.
+            else if (ppf !== null && Number(model.ppfQtyConsumption || 0) !== ppf) {
+              model = (await storage.updateVehicleModel(model.id, { ppfQtyConsumption: ppf.toFixed(2) } as any)) || model;
+              const oemResult = results.created.find(r => r.oem === oem.name);
+              if (oemResult && !oemResult.models.includes(`${modelName} (PPF ${ppf} SFT)`)) oemResult.models.push(`${modelName} (PPF ${ppf} SFT)`);
             }
 
             // Create variant if specified and doesn't exist
