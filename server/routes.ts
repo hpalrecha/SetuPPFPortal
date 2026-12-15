@@ -114,6 +114,21 @@ class SimpleCache {
 
 const dashboardCache = new SimpleCache();
 
+// Dealership / showroom counts per OEM for the OEM list (header picker, OEM page). Cheap now, and
+// also kept for 30 s because the header asks for it on every page load.
+let oemCountsCache: { at: number; dealerships: Map<string, number>; showrooms: Map<string, number> } | null = null;
+async function cachedOemCounts() {
+  if (oemCountsCache && Date.now() - oemCountsCache.at < 30_000) return oemCountsCache;
+  const [d, s] = await Promise.all([
+    db.execute(sql`SELECT m.oem_id AS id, COUNT(DISTINCT m.dealership_id)::int AS n
+                   FROM dealership_oem_mapping m WHERE m.status = 'active' GROUP BY m.oem_id`),
+    db.execute(sql`SELECT oem_id AS id, COUNT(*)::int AS n FROM showrooms WHERE oem_id IS NOT NULL GROUP BY oem_id`),
+  ]);
+  const toMap = (r: any) => new Map<string, number>(((r.rows ?? r) as any[]).map((x) => [x.id, Number(x.n)]));
+  oemCountsCache = { at: Date.now(), dealerships: toMap(d), showrooms: toMap(s) };
+  return oemCountsCache;
+}
+
 // Dashboard scope from the caller's role + the dashboard's filter query (?from&to&brand&oemId).
 // SUPER_ADMIN/ADMIN/MANAGER see every OEM unless they pick one; everyone else is pinned to
 // their own OEM / dealership / showroom. Returns null when a scoped role has no OEM.
@@ -1147,37 +1162,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         oems = oems.filter(oem => allowedOemIds.includes(oem.id));
       }
       
-      // Get counts for each OEM (for super admins and admins)
+      // Get counts for each OEM (for super admins and admins). Two GROUP BY counts — the old
+      // version loaded every dealership, showroom, showroom user and work order just to count them.
       if (req.user?.role === 'SUPER_ADMIN' || req.user?.role === 'ADMIN') {
-        const oemIds = oems.map(o => o.id);
-        
-        const [allMappings, showroomsResponse] = await Promise.all([
-          storage.getDealershipOemsBulk(
-            (await storage.getDealerships({ limit: 10000 })).dealerships.map(d => d.id)
-          ),
-          storage.getShowrooms({ limit: 10000 })
-        ]);
-        
-        const allShowrooms = showroomsResponse.showrooms || [];
-        
-        const dealershipCountByOem: Record<string, number> = {};
-        allMappings.forEach((mappedOemIds, dealershipId) => {
-          mappedOemIds.forEach((oemId: string) => {
-            dealershipCountByOem[oemId] = (dealershipCountByOem[oemId] || 0) + 1;
-          });
-        });
-        
-        const showroomCountByOem: Record<string, number> = {};
-        allShowrooms.forEach((s: any) => {
-          if (s.oemId) {
-            showroomCountByOem[s.oemId] = (showroomCountByOem[s.oemId] || 0) + 1;
-          }
-        });
-        
+        const counts = await cachedOemCounts();
         const oemsWithCounts = oems.map(oem => ({
           ...oem,
-          dealershipsCount: dealershipCountByOem[oem.id] || 0,
-          showroomsCount: showroomCountByOem[oem.id] || 0
+          dealershipsCount: counts.dealerships.get(oem.id) || 0,
+          showroomsCount: counts.showrooms.get(oem.id) || 0
         }));
         
         res.json(oemsWithCounts);
@@ -11599,9 +11591,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Get all users (excluding SHOWROOM_MANAGER)
   app.get('/api/admin/all-users', authenticate, requireRole(['SUPER_ADMIN', 'ADMIN']), async (req, res) => {
     try {
+      // Paged mode (?limit=&offset=&search=&role=): one page + total, filtered in the database.
+      if (req.query.limit !== undefined) {
+        const limit = Math.min(Math.max(parseInt(String(req.query.limit)) || 50, 1), 200);
+        const offset = Math.max(parseInt(String(req.query.offset)) || 0, 0);
+        const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 100) : '';
+        const role = typeof req.query.role === 'string' && req.query.role !== 'ALL' ? req.query.role : '';
+        return res.json(await storage.getUsersPage({ search: search || undefined, role: role || undefined, limit, offset }));
+      }
       const usersList = await storage.getNonShowroomManagerUsers();
       // Remove sensitive passwordHash and other fields before sending
-      const safeUsers = usersList.map(({ passwordHash, resetToken, resetTokenExpiry, ...u }) => u);
+      // Only what the Users page shows / edits (was ~1.2 MB with every column).
+      const safeUsers = usersList.map(({ passwordHash, resetToken, resetTokenExpiry, pulseMetadata, createdAt, updatedAt, profileCompleted, ...u }: any) => u);
       res.json(safeUsers);
     } catch (error: any) {
       console.error('Get all users error:', error);

@@ -53,11 +53,24 @@ const LIFECYCLE: { process: ProcessKey; status: string; label: string }[] = [
   { process: 'BL', status: 'CLOSED', label: 'Closed + payout' },
 ];
 
-const PARTY_META: Record<PartyKey, { label: string; sub: string; icon: any; color: string; ladder: string[] }> = {
-  company: { label: 'Company (P91)', sub: 'us — platform owner', icon: Building2, color: '#008a58', ladder: ['Admin (ops)', 'Manager', 'Super Admin'] },
-  detailer: { label: 'Detailer', sub: 'detailing shop / person', icon: Users, color: '#c2185b', ladder: ['Assigned detailer', 'Partner Admin', '→ Company Super Admin'] },
+const PARTY_META: Record<PartyKey, { label: string; sub: string; icon: any; color: string; ladder: string[]; note?: string }> = {
+  company: { label: 'Company (P91)', sub: 'us — platform owner', icon: Building2, color: '#008a58',
+    ladder: ['Admin (ops)', 'ASM (their dealerships)', 'NSM', 'Manager', 'Super Admin'],
+    note: 'Accounts sits outside the ladder: billing messages only, from APPROVED onwards (admins get them if there is no Accounts user).' },
+  detailer: { label: 'Detailer', sub: 'detailing shop / person', icon: Users, color: '#c2185b', ladder: ['Assigned detailer / installer', 'Partner Admin', '→ Company Super Admin'],
+    note: 'Assigned detailer = Detailing Partner or Installer Partner (same access) or Partner Staff.' },
   dealership: { label: 'Dealership', sub: 'where the work happens', icon: Store, color: '#334155', ladder: ['Sales Person · Customer', 'Showroom Manager', 'Dealership Admin'] },
 };
+// Company-side roles (see server/companyRoles.ts). Kept in step with the sidebar and the server limits.
+const COMPANY_ROLES: { role: string; name: string; scope: string; hidden: string; notified: string }[] = [
+  { role: 'Super Admin', name: 'owner', scope: 'everything, every dealership', hidden: 'nothing', notified: 'last escalation step (WhatsApp on the biggest ones)' },
+  { role: 'Admin', name: 'operations', scope: 'everything except super-admin-only actions', hidden: 'nothing', notified: 'L1: unassigned bookings, not accepted, overdue, rework permission' },
+  { role: 'Manager', name: 'state manager', scope: 'dealerships in the states given to them', hidden: '—', notified: 'company escalations when no ASM / NSM' },
+  { role: 'NSM', name: 'National Sales Manager', scope: 'work orders + job cards of every dealership, same actions as Admin', hidden: 'Organization, Catalog, Finance, System pages', notified: 'company escalations when the dealership has no ASM' },
+  { role: 'ASM', name: 'Area Sales Manager', scope: 'only the dealerships assigned to them (Users page → Edit → dealerships)', hidden: 'Organization, Catalog, Finance, System, Customers', notified: 'company escalations for their dealerships (first stop)' },
+  { role: 'Accounts', name: 'billing team', scope: 'job cards from APPROVED onwards + Payout Settlement + billing dashboard', hidden: 'work orders and every job card before APPROVED (blocked on the server too)', notified: 'approved & ready for billing, invoice raised, payment overdue 30 days' },
+];
+
 const PROCESS_META: Record<ProcessKey, { label: string; icon: any; color: string }> = {
   WO: { label: 'Work order', icon: ClipboardList, color: '#7c3aed' },
   JC: { label: 'Job card', icon: Wrench, color: '#2563eb' },
@@ -204,15 +217,34 @@ export function NotificationMatrix() {
                   {m.ladder.map((role, i) => (
                     <Fragment key={role}>
                       {i > 0 && <ArrowUpRight className="h-3 w-3 text-muted-foreground" />}
-                      <span className="rounded px-1.5 py-0.5 border" style={{ color: LEVEL_COLOR[i + 1], borderColor: `${LEVEL_COLOR[i + 1]}55` }}><b>L{i + 1}</b> {role}</span>
+                      <span className="rounded px-1.5 py-0.5 border" style={{ color: LEVEL_COLOR[Math.min(i + 1, 3)], borderColor: `${LEVEL_COLOR[Math.min(i + 1, 3)]}55` }}><b>L{i + 1}</b> {role}</span>
                     </Fragment>
                   ))}
                 </div>
+                {m.note && <div className="text-[11px] text-muted-foreground">{m.note}</div>}
               </CardContent>
             </Card>
           );
         })}
       </div>
+
+      <Card className="bg-sky-50 border-sky-200 dark:bg-sky-950/30 dark:border-sky-900" style={{ borderLeftColor: PARTY_META.company.color, borderLeftWidth: 3 }} data-testid="company-roles-card">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base flex items-center gap-2"><Building2 className="h-4 w-4" /> Company roles — who sees and does what</CardTitle>
+        </CardHeader>
+        <CardContent className="pt-0">
+          <div className="grid gap-2 md:grid-cols-2 lg:grid-cols-3 text-xs">
+            {COMPANY_ROLES.map((r) => (
+              <div key={r.role} className="rounded-md border border-sky-200 bg-white p-2.5 shadow-sm dark:bg-sky-950/40 dark:border-sky-900">
+                <div className="font-semibold text-sm">{r.role} <span className="font-normal text-muted-foreground">· {r.name}</span></div>
+                <div className="mt-1"><b>Sees / acts on:</b> {r.scope}</div>
+                <div><b>Hidden:</b> {r.hidden}</div>
+                <div><b>Notified:</b> {r.notified}</div>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader className="pb-3">

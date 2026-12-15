@@ -1,5 +1,5 @@
 import { DealershipChecklist } from "@/components/DealershipChecklist";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -105,14 +105,31 @@ export default function PulsePendingUsersPage() {
     },
   };
 
-  const { data: allUsers = [], isLoading: loadingAllUsers } = useQuery<any[]>({
-    queryKey: ["/api/admin/all-users"],
+  // All Users is big (2,000+ people): loaded page by page from the server, only once that tab is
+  // opened. Search and role filter run in the database.
+  const PAGE = 50;
+  const [allUsersOpened, setAllUsersOpened] = useState(false);
+  useEffect(() => { if (activeTab === "all-users") setAllUsersOpened(true); }, [activeTab]);
+  const [userPage, setUserPage] = useState(0);
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  useEffect(() => { const t = setTimeout(() => setDebouncedSearch(userSearchQuery.trim()), 300); return () => clearTimeout(t); }, [userSearchQuery]);
+  useEffect(() => { setUserPage(0); }, [debouncedSearch, selectedFilterRole]);
+  const { data: usersPage, isLoading: loadingAllUsers, isFetching: fetchingUsers } = useQuery<{ users: any[]; total: number }>({
+    enabled: allUsersOpened,
+    queryKey: ["/api/admin/all-users", "page", userPage, debouncedSearch, selectedFilterRole],
+    placeholderData: (prev) => prev,
+    staleTime: 30_000,
     queryFn: async () => {
-      const r = await fetch('/api/admin/all-users', { headers: authHeaders(), credentials: 'include' });
+      const qs = new URLSearchParams({ limit: String(PAGE), offset: String(userPage * PAGE), role: selectedFilterRole });
+      if (debouncedSearch) qs.set("search", debouncedSearch);
+      const r = await fetch(`/api/admin/all-users?${qs}`, { headers: authHeaders(), credentials: 'include' });
       if (!r.ok) throw new Error('Failed to fetch users');
       return r.json();
     },
   });
+  const pageUsers = usersPage?.users ?? [];
+  const totalUsers = usersPage?.total ?? 0;
+  const lastPage = Math.max(0, Math.ceil(totalUsers / PAGE) - 1);
 
   const handleChangeRole = async (userId: string, newRole: string) => {
     const r = await fetch(`/api/admin/users/${userId}/role`, {
@@ -354,16 +371,7 @@ export default function PulsePendingUsersPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {allUsers
-                      .filter(user => selectedFilterRole === "ALL" || user.role === selectedFilterRole)
-                      .filter(user => {
-                        if (!userSearchQuery.trim()) return true;
-                        const q = userSearchQuery.trim().toLowerCase();
-                        return [user.name, user.email, user.phone, user.partnerName]
-                          .filter(Boolean)
-                          .some((f: string) => f.toLowerCase().includes(q));
-                      })
-                      .map((user) => (
+                    {pageUsers.map((user) => (
                         <TableRow key={user.id}>
                           <TableCell className="font-medium">{user.name}</TableCell>
                           <TableCell>
@@ -418,6 +426,16 @@ export default function PulsePendingUsersPage() {
                       ))}
                   </TableBody>
                 </Table>
+                <div className="flex items-center justify-between border-t px-4 py-2 text-xs text-muted-foreground">
+                  <span>
+                    {totalUsers === 0 ? 'No users' : `${userPage * PAGE + 1}–${Math.min((userPage + 1) * PAGE, totalUsers)} of ${totalUsers} users`}
+                    {fetchingUsers ? ' · loading…' : ''}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="outline" disabled={userPage === 0} onClick={() => setUserPage((p) => Math.max(0, p - 1))} data-testid="all-users-prev">Previous</Button>
+                    <Button size="sm" variant="outline" disabled={userPage >= lastPage} onClick={() => setUserPage((p) => Math.min(lastPage, p + 1))} data-testid="all-users-next">Next</Button>
+                  </div>
+                </div>
               </CardContent></Card>
             </div>
           )}
