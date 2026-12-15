@@ -65,7 +65,7 @@ const PROCESS_META: Record<ProcessKey, { label: string; icon: any; color: string
   BL: { label: 'Billing & close', icon: Receipt, color: '#059669' },
 };
 const WHO: Record<string, string> = {
-  admin: 'Admin (ops)', manager: 'Manager', super_admin: 'Super Admin', admin_and_super: 'Admin + Super Admin',
+  admin: 'Admin (ops)', manager: 'Manager', super_admin: 'Super Admin', admin_and_super: 'Admin + Super Admin', asm: 'ASM (their dealerships)', nsm: 'NSM', accounts: 'Accounts',
   assigned_detailer: 'Assigned detailer', partner_admin: 'Partner Admin',
   sales: 'Sales Person', showroom_manager: 'Showroom Manager', dealership_admin: 'Dealership Admin', customer: 'Customer',
 };

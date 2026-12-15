@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { realRole } from "@/lib/auth";
 import { 
   LayoutDashboard, 
   ClipboardList, 
@@ -49,15 +50,17 @@ type NavGroup = { title: string | null; items: NavItem[] };
 
 const ALL = ["SUPER_ADMIN", "ADMIN", "MANAGER", "OEM_ADMIN", "DEALERSHIP_ADMIN", "SHOWROOM_MANAGER", "SALES_PERSON", "PARTNER_ADMIN", "PARTNER_STAFF", "DETAILING_PARTNER"];
 const STAFF = ["SUPER_ADMIN", "ADMIN", "MANAGER"];
+// Company sales roles: operations only (no organization, finance, catalog or system pages).
+const SALES_MGMT = ["NSM", "ASM"];
 
 const NAV_GROUPS: NavGroup[] = [
   { title: null, items: [
-    { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard, roles: ALL },
+    { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard, roles: [...ALL, ...SALES_MGMT, "ACCOUNTS"] },
   ] },
   { title: "Operations", items: [
-    { name: "Work Orders", href: "/work-orders", icon: ClipboardList, roles: ["SUPER_ADMIN", "ADMIN", "MANAGER", "OEM_ADMIN", "DEALERSHIP_ADMIN", "SHOWROOM_MANAGER", "SALES_PERSON", "PARTNER_ADMIN"] },
-    { name: "Job Cards", href: "/job-cards", icon: CheckSquare, roles: ALL },
-    { name: "Customers", href: "/customers", icon: Contact, roles: STAFF },
+    { name: "Work Orders", href: "/work-orders", icon: ClipboardList, roles: ["SUPER_ADMIN", "ADMIN", "MANAGER", "OEM_ADMIN", "DEALERSHIP_ADMIN", "SHOWROOM_MANAGER", "SALES_PERSON", "PARTNER_ADMIN", ...SALES_MGMT] },
+    { name: "Job Cards", href: "/job-cards", icon: CheckSquare, roles: [...ALL, ...SALES_MGMT, "ACCOUNTS"] },
+    { name: "Customers", href: "/customers", icon: Contact, roles: [...STAFF, "NSM"] },
     { name: "Allocations", href: "/allocations", icon: Network, roles: STAFF },
     { name: "Timeline", href: "/timeline", icon: Route, roles: ["SUPER_ADMIN", "ADMIN"] },
   ] },
@@ -70,7 +73,7 @@ const NAV_GROUPS: NavGroup[] = [
   ] },
   { title: "Finance", items: [
     { name: "Payouts & Earnings", href: "/payouts", icon: DollarSign, roles: ["PARTNER_ADMIN"] },
-    { name: "Payout Settlement", href: "/payout-settlement", icon: CreditCard, roles: ["SUPER_ADMIN", "ADMIN", "OEM_ADMIN", "DEALERSHIP_ADMIN", "SHOWROOM_MANAGER"] },
+    { name: "Payout Settlement", href: "/payout-settlement", icon: CreditCard, roles: ["SUPER_ADMIN", "ADMIN", "OEM_ADMIN", "DEALERSHIP_ADMIN", "SHOWROOM_MANAGER", "ACCOUNTS"] },
     { name: "Pricing Rules", href: "/pricing", icon: DollarSign, roles: STAFF },
     { name: "Commissions", href: "/commissions", icon: Percent, roles: ["SUPER_ADMIN", "ADMIN"] },
   ] },
@@ -87,7 +90,7 @@ const NAV_GROUPS: NavGroup[] = [
     { name: "Raw Materials", href: "/raw-materials", icon: Package, roles: STAFF },
   ] },
   { title: "Resources", items: [
-    { name: "Knowledge Hub", href: "/knowledge-hub", icon: BookOpen, roles: ALL },
+    { name: "Knowledge Hub", href: "/knowledge-hub", icon: BookOpen, roles: [...ALL, ...SALES_MGMT] },
   ] },
   { title: "System", items: [
     { name: "Notifications", href: "/notifications", icon: Bell, roles: ["SUPER_ADMIN", "ADMIN"] },
@@ -104,7 +107,9 @@ const readClosed = (): Record<string, boolean> => {
 export function Sidebar({ collapsed, onToggle, className, isMobile = false }: SidebarProps) {
   const [location, navigate] = useLocation();
   const { user } = useAuth();
-  const role = user?.role;
+  // Real role (NSM / ASM / ACCOUNTS have their own menus); the installer twin uses the detailer menu.
+  const real = realRole(user);
+  const role = real === "INSTALLER_PARTNER" ? "DETAILING_PARTNER" : real;
   const [closed, setClosed] = useState<Record<string, boolean>>(readClosed);
 
   const groups = role

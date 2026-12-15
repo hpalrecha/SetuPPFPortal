@@ -1,3 +1,4 @@
+import { DealershipChecklist } from "@/components/DealershipChecklist";
 import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -41,12 +42,13 @@ const userSchema = z.object({
   email: z.string().email("Invalid email address"),
   phone: z.string().min(10, "Phone number is required"),
   password: z.string().min(6, "Password must be at least 6 characters"),
-  role: z.enum(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'OEM_ADMIN', 'DEALERSHIP_ADMIN', 'SHOWROOM_MANAGER', 'SALES_PERSON', 'PARTNER_ADMIN', 'PARTNER_STAFF']),
+  role: z.enum(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'NSM', 'ASM', 'ACCOUNTS', 'OEM_ADMIN', 'DEALERSHIP_ADMIN', 'SHOWROOM_MANAGER', 'SALES_PERSON', 'PARTNER_ADMIN', 'PARTNER_STAFF']),
   oemId: z.string().optional(),
   dealershipId: z.string().optional(),
   showroomId: z.string().optional(),
   partnerId: z.string().optional(),
   allowedStates: z.array(z.string()).optional(),
+  allowedDealershipIds: z.array(z.string()).optional(),
   isActive: z.boolean().default(true),
   showServicePrices: z.boolean().default(true),
 });
@@ -109,6 +111,10 @@ export function CreateUserModal({
   });
 
   const onSubmit = async (data: UserFormData) => {
+    if (data.role === 'ASM' && !(data.allowedDealershipIds || []).length) {
+      toast({ title: "Pick dealerships", description: "Select at least one dealership for this ASM.", variant: "destructive" });
+      return;
+    }
     try {
       setIsLoading(true);
       
@@ -228,6 +234,9 @@ export function CreateUserModal({
                         <SelectItem value="SUPER_ADMIN">Super Admin</SelectItem>
                         <SelectItem value="ADMIN">Admin</SelectItem>
                         <SelectItem value="MANAGER">Manager</SelectItem>
+                        <SelectItem value="NSM">NSM (National Sales Manager)</SelectItem>
+                        <SelectItem value="ASM">ASM (Area Sales Manager)</SelectItem>
+                        <SelectItem value="ACCOUNTS">Accounts</SelectItem>
                         <SelectItem value="OEM_ADMIN">OEM Admin</SelectItem>
                         <SelectItem value="DEALERSHIP_ADMIN">Dealership Admin</SelectItem>
                         <SelectItem value="SHOWROOM_MANAGER">Showroom Manager</SelectItem>
@@ -372,6 +381,13 @@ export function CreateUserModal({
                 </FormItem>
               )}
             />
+
+            {selectedRole === 'ASM' && (
+              <DealershipChecklist
+                value={form.watch("allowedDealershipIds") || []}
+                onChange={(ids) => form.setValue("allowedDealershipIds", ids)}
+              />
+            )}
 
             {selectedRole === 'MANAGER' && (
               <FormField

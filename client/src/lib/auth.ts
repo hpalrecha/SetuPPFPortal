@@ -23,7 +23,24 @@ export interface AuthUser {
   phoneVerified?: boolean;
   phone?: string;
   showServicePrices?: boolean;
+  /** Real role when `role` was swapped to a base role (NSM, ASM, ACCOUNTS, INSTALLER_PARTNER). */
+  roleName?: string;
 }
+
+// Same mapping as server/companyRoles.ts: these roles reuse a base role's screens and buttons.
+export const BASE_ROLE: Record<string, string> = {
+  NSM: 'ADMIN', ASM: 'ADMIN', ACCOUNTS: 'ADMIN', INSTALLER_PARTNER: 'DETAILING_PARTNER',
+};
+export const ROLE_LABEL: Record<string, string> = {
+  NSM: 'National Sales Manager', ASM: 'Area Sales Manager', ACCOUNTS: 'Accounts', INSTALLER_PARTNER: 'Installer Partner',
+};
+/** `role` becomes the base role; the real one moves to `roleName`. Idempotent. */
+export function withBaseRole<T extends AuthUser | null>(u: T): T {
+  if (!u || u.roleName || !BASE_ROLE[u.role]) return u;
+  return { ...u, roleName: u.role, role: BASE_ROLE[u.role] };
+}
+/** The role to show / route the sidebar by. */
+export const realRole = (u?: AuthUser | null) => u?.roleName ?? u?.role;
 
 export interface LoginResponse {
   user: AuthUser;

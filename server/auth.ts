@@ -102,6 +102,11 @@ export interface AuthUser {
   // from partnerStaffAssignments so admin edits apply without re-login.
   partnerIds?: string[];
   allowedStates?: string[];
+  // Company / alias roles (NSM, ASM, ACCOUNTS, INSTALLER_PARTNER): `role` above holds the base
+  // role whose permissions they reuse; roleName keeps the real one. Set by `authenticate`.
+  roleName?: string;
+  // ASM only: dealerships they cover. Read fresh per request, never from the token.
+  allowedDealershipIds?: string[];
   name: string;
   emailVerified: boolean;
   phoneVerified: boolean;
@@ -238,7 +243,7 @@ export class AuthService {
     // Check OEM access for tenant isolation
     let allowedOemIds: string[] | undefined;
 
-    if (user.role === 'PARTNER_STAFF' || user.role === 'DETAILING_PARTNER') {
+    if (user.role === 'PARTNER_STAFF' || user.role === 'DETAILING_PARTNER' || user.role === 'INSTALLER_PARTNER') {
       // Staff can work for MULTIPLE partners: union OEMs across all active
       // assignments. Zero partners is allowed (empty scope, not locked out
       // mid-reassignment — they just see empty dashboards until assigned).
@@ -382,7 +387,7 @@ export class AuthService {
   ): Promise<LoginResponse> {
     // Resolve OEM scope the same way login() does (partner roles are multi-OEM).
     let allowedOemIds: string[] | undefined;
-    if (user.role === 'PARTNER_STAFF' || user.role === 'DETAILING_PARTNER') {
+    if (user.role === 'PARTNER_STAFF' || user.role === 'DETAILING_PARTNER' || user.role === 'INSTALLER_PARTNER') {
       const staffPartnerIds = await storage.getActiveStaffPartnerIds(user.id);
       const oemSets = await Promise.all(staffPartnerIds.map(pid => storage.getPartnerOems(pid)));
       allowedOemIds = Array.from(new Set(oemSets.flat()));

@@ -16,7 +16,7 @@ export interface Recipient {
 
 type U = typeof users.$inferSelect;
 
-const ROLES = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'PARTNER_ADMIN', 'SHOWROOM_MANAGER', 'DEALERSHIP_ADMIN'] as const;
+const ROLES = ['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'NSM', 'ASM', 'ACCOUNTS', 'PARTNER_ADMIN', 'SHOWROOM_MANAGER', 'DEALERSHIP_ADMIN'] as const;
 
 function excluded(): Set<string> {
   return new Set((process.env.REMINDER_EXCLUDE_EMAILS || '').split(/[\s,]+/).map(e => e.trim().toLowerCase()).filter(Boolean));
@@ -73,6 +73,9 @@ async function direct(who: Who, jc: any, wo: any, dir: Directory): Promise<Recip
     case 'manager': return dir.role('MANAGER', wo).map(asR);
     case 'super_admin': return dir.role('SUPER_ADMIN', wo).map(asR);
     case 'admin_and_super': return [...dir.role('ADMIN', wo), ...dir.role('SUPER_ADMIN', wo)].map(asR);
+    case 'nsm': return dir.role('NSM', wo).map(asR);
+    case 'asm': return dir.role('ASM', wo, u => !!wo?.dealershipId && ((u.allowedDealershipIds as string[] | null) || []).includes(wo.dealershipId)).map(asR);
+    case 'accounts': return dir.role('ACCOUNTS', wo).map(asR);
     case 'assigned_detailer': {
       const u = await dir.user(jc?.assignedInstallerId);
       return u ? [asR(u)] : [];
@@ -99,6 +102,8 @@ async function direct(who: Who, jc: any, wo: any, dir: Directory): Promise<Recip
 export async function resolve(party: Party, who: Who, jc: any, wo: any, dir: Directory): Promise<Recipient[]> {
   const first = await direct(who, jc, wo, dir);
   if (first.length || who === 'customer') return dedupe(first);
+  // Accounts is outside the ladder: with no accounts user, admins get it instead.
+  if (who === 'accounts') return dedupe(await direct('admin', jc, wo, dir));
   const ladder = LADDER[party];
   for (let i = ladder.indexOf(who) + 1; i > 0 && i < ladder.length; i++) {
     const next = await direct(ladder[i], jc, wo, dir);

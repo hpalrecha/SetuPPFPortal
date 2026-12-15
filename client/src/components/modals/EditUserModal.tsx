@@ -1,3 +1,4 @@
+import { DealershipChecklist } from "@/components/DealershipChecklist";
 import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -43,6 +44,7 @@ const editUserSchema = z.object({
   isActive: z.boolean(),
   showServicePrices: z.boolean(),
   allowedStates: z.array(z.string()).optional(),
+  allowedDealershipIds: z.array(z.string()).optional(),
 });
 
 type EditUserFormData = z.infer<typeof editUserSchema>;
@@ -60,6 +62,7 @@ interface EditUserModalProps {
     isActive: boolean;
     showServicePrices?: boolean;
     allowedStates?: string[];
+    allowedDealershipIds?: string[] | null;
   } | null;
 }
 
@@ -95,6 +98,7 @@ export function EditUserModal({
         isActive: user.isActive ?? true,
         showServicePrices: user.showServicePrices ?? true,
         allowedStates: user.allowedStates || [],
+        allowedDealershipIds: user.allowedDealershipIds || [],
       });
     }
   }, [user, open, form]);
@@ -119,6 +123,13 @@ export function EditUserModal({
       
       if (user.role === 'MANAGER') {
         updateData.allowedStates = data.allowedStates;
+      }
+      if (user.role === 'ASM') {
+        if (!(data.allowedDealershipIds || []).length) {
+          toast({ title: "Pick dealerships", description: "Select at least one dealership for this ASM.", variant: "destructive" });
+          return;
+        }
+        updateData.allowedDealershipIds = data.allowedDealershipIds;
       }
       
       const response = await fetch(`/api/users/${user.id}`, {
@@ -267,6 +278,13 @@ export function EditUserModal({
                 </FormItem>
               )}
             />
+
+            {user.role === 'ASM' && (
+              <DealershipChecklist
+                value={form.watch("allowedDealershipIds") || []}
+                onChange={(ids) => form.setValue("allowedDealershipIds", ids)}
+              />
+            )}
 
             {user.role === 'MANAGER' && (
               <FormField

@@ -1,3 +1,4 @@
+import { scopeJobCardsForRole, scopeWorkOrdersForRole } from './companyRoles';
 import type { Express, Request, Response } from "express";
 import { createServer, type Server } from "http";
 import path from "path";
@@ -125,6 +126,8 @@ function resolveDashboardScope(req: Request): dashboardAnalytics.DashboardScope 
   const role = req.user!.role;
   if (role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'MANAGER') {
     const oemId = typeof q.oemId === 'string' && /^[0-9a-f-]{36}$/i.test(q.oemId) ? q.oemId : undefined;
+    // ASM: only the dealerships assigned to them (an empty list shows nothing).
+    if (req.user!.roleName === 'ASM') return { from, to, brand, oemId, dealershipIds: req.user!.allowedDealershipIds ?? [] };
     return { from, to, brand, oemId };
   }
   if (!req.user!.oemId) return null;
@@ -996,7 +999,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       try {
         const { id } = req.params;
         const currentUser = req.user!;
-        const { name, email, phone, password, isActive, showServicePrices, allowedStates, teamType } = req.body;
+        const { name, email, phone, password, isActive, showServicePrices, allowedStates, allowedDealershipIds, teamType } = req.body;
 
         // Get user to verify they exist
         const existingUser = await storage.getUser(id);
@@ -1020,6 +1023,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         if (isActive !== undefined) updates.isActive = isActive;
         if (showServicePrices !== undefined) updates.showServicePrices = showServicePrices;
         if (allowedStates !== undefined) updates.allowedStates = allowedStates;
+        // ASM: the dealerships they cover (array of dealership ids).
+        if (allowedDealershipIds !== undefined) {
+          if (!Array.isArray(allowedDealershipIds) || !allowedDealershipIds.every((d: unknown) => typeof d === 'string')) {
+            return res.status(400).json({ error: "allowedDealershipIds must be a list of dealership ids" });
+          }
+          updates.allowedDealershipIds = allowedDealershipIds;
+        }
         // Team classification (COMPANY / PARTNER / FREELANCE) — "" / null clears it.
         if (teamType !== undefined) {
           if (teamType && !['COMPANY', 'PARTNER', 'FREELANCE'].includes(teamType)) {
@@ -3186,6 +3196,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       opts.brand = scope?.brand;
       const role = req.user!.role;
       if (role === 'SUPER_ADMIN' || role === 'ADMIN' || role === 'MANAGER') opts.oemId = scope?.oemId;
+      if (req.user!.roleName === 'ASM') opts.dealershipIds = req.user!.allowedDealershipIds ?? [];
       else if (role === 'OEM_ADMIN') opts.oemId = req.user!.oemId || undefined;
       else if (role === 'DEALERSHIP_ADMIN') opts.dealershipId = req.user!.dealershipId || undefined;
       else if (role === 'SHOWROOM_MANAGER' || role === 'SALES_PERSON') opts.showroomId = req.user!.showroomId || undefined;
@@ -3340,6 +3351,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       }
       
+      // ASM: only their dealerships (ACCOUNTS never reaches here: blocked in authenticate).
+      workOrders = scopeWorkOrdersForRole(req.user!, workOrders);
+
       res.json(workOrders);
     } catch (error) {
       console.error("Get work orders error:", error);
@@ -3786,7 +3800,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // operationally equal) working for this same partner
         const assignedInstaller = await storage.getUser(assignedInstallerId);
         if (!assignedInstaller || !assignedInstaller.isActive ||
-            !['PARTNER_STAFF', 'DETAILING_PARTNER'].includes(assignedInstaller.role) ||
+            !['PARTNER_STAFF', 'DETAILING_PARTNER', 'INSTALLER_PARTNER'].includes(assignedInstaller.role) ||
             !(await storage.staffHasPartner(assignedInstallerId, jobCard.partnerId))) {
           return res.status(400).json({ error: "Invalid installer assignment" });
         }
@@ -4371,6 +4385,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
         console.log(`📋 After MANAGER state filtering: ${jobCards.length} job cards (allowed states: ${allowedStates.join(', ')})`);
       }
       
+      // ASM: only their dealerships. ACCOUNTS: only APPROVED onwards.
+      jobCards = await scopeJobCardsForRole(req.user!, jobCards);
+
       // 🔒 Filter price based on partner permissions (for partner users only)
       let filteredJobCards = jobCards;
       if (req.user!.role === 'PARTNER_ADMIN' || req.user!.role === 'PARTNER_STAFF' || req.user!.role === 'DETAILING_PARTNER') {
@@ -7854,7 +7871,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const [staff, detailers] = await Promise.all([
             storage.getUsers({ role: 'PARTNER_STAFF' }),
             storage.getUsers({ role: 'DETAILING_PARTNER' }),
-          ]);
+            storage.getUsers({ role: 'INSTALLER_PARTNER' }),
+          ]).then(([a, b, c]) => [a, [...b, ...c]]);
           installers = [...staff, ...detailers];
         }
         // Only the fields the filter needs.
@@ -8221,7 +8239,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
         // Verify the target user is actually staff working for this partner
         const targetUser = await storage.getUser(userId);
-        if (!targetUser || !['PARTNER_STAFF', 'DETAILING_PARTNER'].includes(targetUser.role) ||
+        if (!targetUser || !['PARTNER_STAFF', 'DETAILING_PARTNER', 'INSTALLER_PARTNER'].includes(targetUser.role) ||
             !(await storage.staffHasPartner(userId, partnerId))) {
           return res.status(404).json({ error: "Staff member not found for this partner" });
         }
@@ -11565,7 +11583,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
             'SALES_PERSON',
             'PARTNER_ADMIN',
             'PARTNER_STAFF',
-            'DETAILING_PARTNER'
+            'DETAILING_PARTNER',
+            'INSTALLER_PARTNER',
+            'NSM',
+            'ASM',
+            'ACCOUNTS'
           ])
         });
         const { role } = schema.parse(req.body);
