@@ -615,6 +615,7 @@ export class DatabaseStorage implements IStorage {
       showroomId: users.showroomId,
       showroomName: showrooms.name,
       allowedStates: users.allowedStates,
+      allowedDealershipIds: users.allowedDealershipIds,
       profileCompleted: users.profileCompleted,
       showServicePrices: users.showServicePrices,
       pulseMetadata: users.pulseMetadata,

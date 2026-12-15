@@ -1,3 +1,4 @@
+import { DealershipChecklist } from "@/components/DealershipChecklist";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -78,7 +79,15 @@ export default function PulsePendingUsersPage() {
   const [selectedFilterRole, setSelectedFilterRole] = useState<string>("ALL");
   const [userSearchQuery, setUserSearchQuery] = useState<string>("");
   const [staffSearchQuery, setStaffSearchQuery] = useState<string>("");
-  const [editingUserRole, setEditingUserRole] = useState<any | null>(null);
+  const [editingUserRole, setEditingUserRoleRaw] = useState<any | null>(null);
+  // Live role + ASM dealerships for the edit dialog (the picker shows only when role = ASM).
+  const [editRole, setEditRole] = useState<string>("");
+  const [asmDealerships, setAsmDealerships] = useState<string[]>([]);
+  const setEditingUserRole = (u: any | null) => {
+    setEditingUserRoleRaw(u);
+    setEditRole(u?.role || "");
+    setAsmDealerships(Array.isArray(u?.allowedDealershipIds) ? u.allowedDealershipIds : []);
+  };
   const [activeTab, setActiveTab] = useState<string>("pending");
 
   const headerText: Record<string, { title: string; subtitle: string }> = {
@@ -119,6 +128,10 @@ export default function PulsePendingUsersPage() {
     name: string; email: string; phone: string; password: string;
     isActive: boolean; showServicePrices: boolean; role: string;
   }) => {
+    if (updates.role === 'ASM' && asmDealerships.length === 0) {
+      toast({ title: "Pick dealerships", description: "Select at least one dealership for this ASM.", variant: "destructive" });
+      return;
+    }
     setBusyId(userId);
     try {
       if (updates.role !== originalRole) {
@@ -133,6 +146,7 @@ export default function PulsePendingUsersPage() {
         showServicePrices: updates.showServicePrices,
       };
       if (updates.password) patchBody.password = updates.password;
+      if (updates.role === 'ASM') patchBody.allowedDealershipIds = asmDealerships;
 
       const r = await fetch(`/api/users/${userId}`, {
         method: 'PATCH',
@@ -640,7 +654,8 @@ export default function PulsePendingUsersPage() {
               <div className="space-y-1.5">
                 <label className="text-sm font-medium text-foreground">Role</label>
                 <select
-                  defaultValue={editingUserRole.role}
+                  value={editRole}
+                  onChange={(e) => setEditRole(e.target.value)}
                   id="edit-user-role"
                   className="w-full px-3 py-2 bg-background border border-input rounded-md focus:outline-none focus:ring-1 focus:ring-ring text-sm text-foreground"
                 >
@@ -660,6 +675,10 @@ export default function PulsePendingUsersPage() {
                   <option value="OEM_ADMIN">OEM Admin (OEM_ADMIN)</option>
                 </select>
               </div>
+
+              {editRole === 'ASM' && (
+                <DealershipChecklist value={asmDealerships} onChange={setAsmDealerships} />
+              )}
 
               <label className="flex items-center justify-between rounded-lg border p-3 cursor-pointer">
                 <div>
