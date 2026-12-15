@@ -140,6 +140,7 @@ export interface IStorage {
   getUserByUsername(username: string): Promise<User | undefined>;
   getUsers(filters?: { oemId?: string; dealershipId?: string; showroomId?: string; role?: string }): Promise<User[]>;
   getNonShowroomManagerUsers(): Promise<any[]>;
+  getUsersPage(opts: { search?: string; role?: string; limit: number; offset: number }): Promise<{ users: any[]; total: number }>;
   getSalesPersons(showroomId?: string): Promise<User[]>;
   getSalesPersonMetrics(salesPersonId: string): Promise<{
     activeOrders: number;
@@ -626,6 +627,34 @@ export class DatabaseStorage implements IStorage {
     .leftJoin(partners, eq(users.partnerId, partners.id))
     .leftJoin(showrooms, eq(users.showroomId, showrooms.id))
     .orderBy(asc(users.name));
+  }
+
+  // Users page, one page at a time: search (name / email / phone / partner / showroom) and role
+  // filter run in the database; returns the page plus the total that matches.
+  async getUsersPage(opts: { search?: string; role?: string; limit: number; offset: number }): Promise<{ users: any[]; total: number }> {
+    const conds: any[] = [];
+    if (opts.role) conds.push(eq(users.role, opts.role as any));
+    if (opts.search) {
+      const p = `%${opts.search}%`;
+      conds.push(or(ilike(users.name, p), ilike(users.email, p), ilike(users.phone, p), ilike(partners.displayName, p), ilike(showrooms.name, p)));
+    }
+    const where = conds.length ? and(...conds) : undefined;
+    const base = () => db.select({
+      id: users.id, username: users.username, name: users.name, email: users.email, phone: users.phone,
+      role: users.role, isActive: users.isActive, partnerId: users.partnerId, partnerName: partners.displayName,
+      oemId: users.oemId, dealershipId: users.dealershipId, showroomId: users.showroomId, showroomName: showrooms.name,
+      allowedStates: users.allowedStates, allowedDealershipIds: users.allowedDealershipIds, showServicePrices: users.showServicePrices,
+    }).from(users)
+      .leftJoin(partners, eq(users.partnerId, partners.id))
+      .leftJoin(showrooms, eq(users.showroomId, showrooms.id));
+    const [rows, [{ n }]] = await Promise.all([
+      base().where(where).orderBy(asc(users.name), asc(users.id)).limit(opts.limit).offset(opts.offset),
+      db.select({ n: count() }).from(users)
+        .leftJoin(partners, eq(users.partnerId, partners.id))
+        .leftJoin(showrooms, eq(users.showroomId, showrooms.id))
+        .where(where),
+    ]);
+    return { users: rows, total: Number(n) };
   }
 
   async getSalesPersons(showroomId?: string): Promise<User[]> {
