@@ -657,7 +657,7 @@ function FlowBlueprint() {
             </div>
             <div className="flex items-center gap-1 text-muted-foreground">
               <ArrowUpRight className="h-3.5 w-3.5" />
-              Escalation up a chain resolves to Partner Admin, or Super Admin if the team has no partner admin.
+              Escalation up a chain resolves to Partner Admin, or Super Admin if the team has no partner admin. Company side: ASM (their dealerships) → NSM → Manager → Super Admin; Accounts get billing only, from APPROVED onwards.
             </div>
           </div>
         </CardContent>
