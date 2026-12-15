@@ -15,6 +15,9 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
+import { VehicleSummary } from '@/components/vehicles/VehicleSummary';
+import { PhotoUploadField } from '@/components/PhotoUploadField';
+import { Badge } from '@/components/ui/badge';
 
 type Oem = {
   id: string;
@@ -30,6 +33,7 @@ type VehicleData = {
     name: string;
     vehicleType?: string;
     ppfQtyConsumption?: string;
+    photoUrl?: string | null;
     variants: {
       id: string;
       name: string;
@@ -50,7 +54,8 @@ const modelFormSchema = z.object({
   modelName: z.string().min(1, 'Model name is required'),
   oemId: z.string().min(1, 'OEM is required'),
   vehicleType: z.string().optional(), // Vehicle type selection
-  ppfQtyConsumption: z.string().optional()
+  ppfQtyConsumption: z.string().optional(),
+  photoUrl: z.string().nullable().optional()
 });
 
 const variantFormSchema = z.object({
@@ -76,6 +81,8 @@ export default function VehiclesPage() {
   const [editingItem, setEditingItem] = useState<any>(null);
   const [selectedBrandId, setSelectedBrandId] = useState('');
   const [selectedModelId, setSelectedModelId] = useState('');
+  const [modelSearch, setModelSearch] = useState('');
+  const [missingOnly, setMissingOnly] = useState<'all' | 'ppf' | 'photo'>('all');
   const { toast } = useToast();
 
   // Fetch OEMs
@@ -90,6 +97,13 @@ export default function VehiclesPage() {
     enabled: !!selectedOemId,
   });
 
+  // Every change refreshes the list and the dashboard at the top.
+  const refreshAll = () => { refetchVehicleData(); queryClient.invalidateQueries({ queryKey: ['/api/vehicle-summary'] }); };
+  const manageOem = (id: string) => {
+    setSelectedOemId(id);
+    setTimeout(() => document.getElementById('oem-workspace')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50);
+  };
+
   // Form instances
   const brandForm = useForm<z.infer<typeof brandFormSchema>>({
     resolver: zodResolver(brandFormSchema),
@@ -98,7 +112,7 @@ export default function VehiclesPage() {
 
   const modelForm = useForm<z.infer<typeof modelFormSchema>>({
     resolver: zodResolver(modelFormSchema),
-    defaultValues: { modelName: '', oemId: selectedOemId, vehicleType: '', ppfQtyConsumption: '0.00' }
+    defaultValues: { modelName: '', oemId: selectedOemId, vehicleType: '', ppfQtyConsumption: '0.00', photoUrl: null }
   });
 
   const variantForm = useForm<z.infer<typeof variantFormSchema>>({
@@ -138,7 +152,7 @@ export default function VehiclesPage() {
     onSuccess: (data) => {
       setUploadResults(data);
       setIsUploading(false);
-      refetchVehicleData(); // Refresh the vehicle data display
+      refreshAll(); // Refresh the vehicle data display and the dashboard
       toast({ title: 'Upload completed', description: data.message });
     },
     onError: (error) => {
@@ -159,7 +173,7 @@ export default function VehiclesPage() {
       toast({ title: 'Success', description: 'Brand created successfully' });
       setShowBrandDialog(false);
       brandForm.reset();
-      refetchVehicleData();
+      refreshAll();
     },
     onError: (error: any) => {
       toast({ title: 'Error', description: error.message || 'Failed to create brand', variant: 'destructive' });
@@ -174,7 +188,7 @@ export default function VehiclesPage() {
       setShowModelDialog(false);
       setEditingModel(null);
       modelForm.reset();
-      refetchVehicleData();
+      refreshAll();
     },
     onError: (error: any) => {
       toast({ title: 'Error', description: error.message || 'Failed to create model', variant: 'destructive' });
@@ -189,7 +203,7 @@ export default function VehiclesPage() {
       setShowModelDialog(false);
       setEditingModel(null);
       modelForm.reset();
-      refetchVehicleData();
+      refreshAll();
     },
     onError: (error: any) => {
       toast({ title: 'Error', description: error.message || 'Failed to update model', variant: 'destructive' });
@@ -204,7 +218,7 @@ export default function VehiclesPage() {
       setShowVariantDialog(false);
       setEditingVariant(null);
       variantForm.reset();
-      refetchVehicleData();
+      refreshAll();
     },
     onError: (error: any) => {
       toast({ title: 'Error', description: error.message || 'Failed to create variant', variant: 'destructive' });
@@ -219,7 +233,7 @@ export default function VehiclesPage() {
       setShowVariantDialog(false);
       setEditingVariant(null);
       variantForm.reset();
-      refetchVehicleData();
+      refreshAll();
     },
     onError: (error: any) => {
       toast({ title: 'Error', description: error.message || 'Failed to update variant', variant: 'destructive' });
@@ -230,7 +244,7 @@ export default function VehiclesPage() {
     mutationFn: (id: string) => apiRequest('DELETE', `/api/vehicle-brands/${id}`),
     onSuccess: () => {
       toast({ title: 'Success', description: 'Brand deleted successfully' });
-      refetchVehicleData();
+      refreshAll();
     },
     onError: (error: any) => {
       toast({ title: 'Error', description: error.message || 'Failed to delete brand', variant: 'destructive' });
@@ -241,7 +255,7 @@ export default function VehiclesPage() {
     mutationFn: (id: string) => apiRequest('DELETE', `/api/vehicle-models/${id}`),
     onSuccess: () => {
       toast({ title: 'Success', description: 'Model deleted successfully' });
-      refetchVehicleData();
+      refreshAll();
     },
     onError: (error: any) => {
       toast({ title: 'Error', description: error.message || 'Failed to delete model', variant: 'destructive' });
@@ -252,7 +266,7 @@ export default function VehiclesPage() {
     mutationFn: (id: string) => apiRequest('DELETE', `/api/vehicle-variants/${id}`),
     onSuccess: () => {
       toast({ title: 'Success', description: 'Variant deleted successfully' });
-      refetchVehicleData();
+      refreshAll();
     },
     onError: (error: any) => {
       toast({ title: 'Error', description: error.message || 'Failed to delete variant', variant: 'destructive' });
@@ -283,38 +297,28 @@ export default function VehiclesPage() {
 
   const downloadTemplate = () => {
     // Create sample Excel template with new OEM-Model-Variant format including vehicle type
+    const PPF = 'Estimated PPF Consumption (SFT)';
     const templateData = [
-      {
-        model_name: 'Swift',
-        vehicle_type: 'HATCHBACK',
-        variant_name: 'VXI'
-      },
-      {
-        model_name: 'Swift',
-        vehicle_type: 'HATCHBACK',
-        variant_name: 'ZXI'
-      },
-      {
-        model_name: 'Nexon',
-        vehicle_type: 'SUV',
-        variant_name: 'XM'
-      },
-      {
-        model_name: 'Dzire',
-        vehicle_type: 'SEDAN',
-        variant_name: 'VXI'
-      },
-      {
-        model_name: 'Brezza',
-        vehicle_type: 'SUV',
-        variant_name: 'ZXI+'
-      }
+      { model_name: 'Swift', vehicle_type: 'HATCHBACK', variant_name: 'VXI', [PPF]: 180 },
+      { model_name: 'Swift', vehicle_type: 'HATCHBACK', variant_name: 'ZXI', [PPF]: 180 },
+      { model_name: 'Nexon', vehicle_type: 'SUV', variant_name: 'XM', [PPF]: 230 },
+      { model_name: 'Dzire', vehicle_type: 'SEDAN', variant_name: 'VXI', [PPF]: 195 },
+      { model_name: 'Brezza', vehicle_type: 'SUV', variant_name: 'ZXI+', [PPF]: 220 }
     ];
 
     const ws = XLSX.utils.json_to_sheet(templateData);
+    ws['!cols'] = [{ wch: 18 }, { wch: 14 }, { wch: 16 }, { wch: 32 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Vehicles');
     XLSX.writeFile(wb, 'vehicle_upload_template.xlsx');
+  };
+
+  // Search + "missing" filter for the model cards.
+  const visibleModels = (models: VehicleData['models']) => {
+    const q = modelSearch.trim().toLowerCase();
+    return models.filter((m) =>
+      (!q || m.name.toLowerCase().includes(q) || m.variants.some((v) => v.name.toLowerCase().includes(q))) &&
+      (missingOnly === 'all' || (missingOnly === 'ppf' ? !(parseFloat(m.ppfQtyConsumption || '0') > 0) : !m.photoUrl)));
   };
 
   const resetUpload = () => {
@@ -336,21 +340,18 @@ export default function VehiclesPage() {
   }
 
   return (
-    <div className="space-y-8 max-w-4xl mx-auto p-6" data-testid="vehicles-page">
+    <div className="space-y-6 max-w-6xl mx-auto p-4 sm:p-6" data-testid="vehicles-page">
       {/* Header */}
-      <div className="text-center space-y-4">
-        <div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-gray-100">
-            Vehicle Data Management
-          </h1>
-          <p className="text-lg text-gray-600 dark:text-gray-400 mt-2">
-            Upload vehicle brands, models, and variants via Excel
-          </p>
-        </div>
+      <div>
+        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900 dark:text-gray-100">Vehicle Data Management</h1>
+        <p className="text-muted-foreground mt-1">Models, variants, PPF consumption and photos for every OEM.</p>
       </div>
 
+      {/* Dashboard first, then the OEM picker */}
+      <VehicleSummary onManage={manageOem} selectedOemId={selectedOemId} />
+
       {/* OEM Selection */}
-      <Card>
+      <Card id="oem-workspace">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
             <Factory className="h-5 w-5" />
@@ -392,7 +393,7 @@ export default function VehiclesPage() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <div className="flex flex-col sm:flex-row gap-3">
               <Button 
                 onClick={downloadTemplate} 
                 variant="outline" 
@@ -437,8 +438,19 @@ export default function VehiclesPage() {
               </Button>
             </CardTitle>
             <CardDescription>
-              {vehicleLoading ? 'Loading...' : `${vehicleData.reduce((total, brand) => total + brand.models.reduce((modelTotal, model) => modelTotal + model.variants.length, 0), 0)} vehicle records found`}
+              {vehicleLoading ? 'Loading...' : `${vehicleData.reduce((n, b) => n + b.models.length, 0)} models, ${vehicleData.reduce((total, brand) => total + brand.models.reduce((modelTotal, model) => modelTotal + model.variants.length, 0), 0)} variants`}
             </CardDescription>
+            <div className="flex flex-col sm:flex-row gap-2 pt-2">
+              <Input placeholder="Search model or variant" value={modelSearch} onChange={(e) => setModelSearch(e.target.value)} className="sm:max-w-xs" data-testid="input-model-search" />
+              <Select value={missingOnly} onValueChange={(v) => setMissingOnly(v as any)}>
+                <SelectTrigger className="sm:w-56" data-testid="select-missing-filter"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All models</SelectItem>
+                  <SelectItem value="ppf">Missing PPF consumption</SelectItem>
+                  <SelectItem value="photo">Missing photo</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
           </CardHeader>
           <CardContent>
             {vehicleLoading ? (
@@ -475,22 +487,29 @@ export default function VehiclesPage() {
                         Add Model
                       </Button>
                     </div>
-                    {brand.models.length === 0 ? (
-                      <p className="text-sm text-gray-500">No models found</p>
+                    {visibleModels(brand.models).length === 0 ? (
+                      <p className="text-sm text-gray-500">{brand.models.length === 0 ? 'No models found' : 'No models match the search / filter'}</p>
                     ) : (
                       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                        {brand.models.map((model) => (
-                          <div key={model.id} className="bg-gray-50 dark:bg-gray-800 rounded p-3">
-                            <div className="flex items-center justify-between mb-2">
-                              <div className="flex-1">
-                                <h4 className="font-medium text-gray-900 dark:text-gray-100">
+                        {visibleModels(brand.models).map((model) => (
+                          <div key={model.id} className="rounded-lg border bg-card overflow-hidden" data-testid={`model-card-${model.id}`}>
+                            <div className="h-28 bg-muted flex items-center justify-center">
+                              {model.photoUrl
+                                ? <img src={model.photoUrl} alt={model.name} className="h-full w-full object-cover" loading="lazy" />
+                                : <Car className="h-10 w-10 text-muted-foreground/50" />}
+                            </div>
+                            <div className="p-3">
+                            <div className="flex items-start justify-between mb-2 gap-2">
+                              <div className="flex-1 min-w-0">
+                                <h4 className="font-medium text-gray-900 dark:text-gray-100 truncate">
                                   {model.name}
                                 </h4>
-                                {model.ppfQtyConsumption && parseFloat(model.ppfQtyConsumption) > 0 && (
-                                  <span className="text-xs text-blue-600 dark:text-blue-400 font-semibold">
-                                    PPF: {model.ppfQtyConsumption} SFT
-                                  </span>
-                                )}
+                                <div className="flex flex-wrap gap-1 mt-1">
+                                  {model.vehicleType && <Badge variant="secondary" className="text-[10px]">{model.vehicleType.replace(/_/g, ' ')}</Badge>}
+                                  {model.ppfQtyConsumption && parseFloat(model.ppfQtyConsumption) > 0
+                                    ? <Badge variant="outline" className="text-[10px] text-blue-700 border-blue-300">PPF {model.ppfQtyConsumption} SFT</Badge>
+                                    : <Badge variant="outline" className="text-[10px] text-amber-700 border-amber-300">PPF missing</Badge>}
+                                </div>
                               </div>
                               <div className="flex items-center gap-1">
                                 <Button
@@ -516,7 +535,8 @@ export default function VehiclesPage() {
                                       modelName: model.name,
                                       oemId: brand.id,
                                       vehicleType: model.vehicleType || '',
-                                      ppfQtyConsumption: model.ppfQtyConsumption || '0.00'
+                                      ppfQtyConsumption: model.ppfQtyConsumption || '0.00',
+                                      photoUrl: model.photoUrl || null
                                     });
                                     setShowModelDialog(true);
                                   }}
@@ -587,6 +607,7 @@ export default function VehiclesPage() {
                                 ))}
                               </div>
                             )}
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -656,6 +677,7 @@ export default function VehiclesPage() {
                       <th className="border border-blue-200 dark:border-blue-700 px-4 py-2 text-left">model_name</th>
                       <th className="border border-blue-200 dark:border-blue-700 px-4 py-2 text-left">vehicle_type</th>
                       <th className="border border-blue-200 dark:border-blue-700 px-4 py-2 text-left">variant_name</th>
+                      <th className="border border-blue-200 dark:border-blue-700 px-4 py-2 text-left">Estimated PPF Consumption (SFT)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -663,12 +685,14 @@ export default function VehiclesPage() {
                       <td className="border border-blue-200 dark:border-blue-700 px-4 py-2">Swift</td>
                       <td className="border border-blue-200 dark:border-blue-700 px-4 py-2">HATCHBACK</td>
                       <td className="border border-blue-200 dark:border-blue-700 px-4 py-2">VXI</td>
+                      <td className="border border-blue-200 dark:border-blue-700 px-4 py-2">180</td>
                     </tr>
                   </tbody>
                 </table>
               </div>
               <p className="text-xs text-blue-700 dark:text-blue-300 mt-2">
-                * model_name is required. vehicle_type and variant_name are optional.
+                * model_name is required. vehicle_type, variant_name and Estimated PPF Consumption (SFT) are optional.
+                PPF is per model: a value for a model that already exists updates it.
               </p>
             </div>
 
@@ -784,6 +808,13 @@ export default function VehiclesPage() {
                 createModelMutation.mutate(cleanedData);
               }
             })} className="space-y-4">
+              <PhotoUploadField
+                value={modelForm.watch('photoUrl')}
+                onChange={(url) => modelForm.setValue('photoUrl', url)}
+                label="Vehicle photo"
+                testId="vehicle-photo"
+              />
+
               <FormField
                 control={modelForm.control}
                 name="modelName"
