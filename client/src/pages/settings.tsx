@@ -696,6 +696,9 @@ export default function SettingsPage() {
                         <SelectItem value="SUPER_ADMIN">Super Admin</SelectItem>
                         <SelectItem value="ADMIN">Admin</SelectItem>
                         <SelectItem value="MANAGER">Manager</SelectItem>
+                        <SelectItem value="NSM">NSM</SelectItem>
+                        <SelectItem value="ASM">ASM</SelectItem>
+                        <SelectItem value="ACCOUNTS">Accounts</SelectItem>
                         <SelectItem value="OEM_ADMIN">OEM Admin</SelectItem>
                         <SelectItem value="DEALERSHIP_ADMIN">Dealership Admin</SelectItem>
                         <SelectItem value="SHOWROOM_MANAGER">Showroom Manager</SelectItem>

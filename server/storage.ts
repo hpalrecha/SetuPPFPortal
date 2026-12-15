@@ -534,7 +534,7 @@ export class DatabaseStorage implements IStorage {
       .where(eq(users.partnerId, partnerId));
     return (
       rows.find((r) => r.role === 'PARTNER_ADMIN')?.id ||
-      rows.find((r) => r.role === 'DETAILING_PARTNER')?.id ||
+      rows.find((r) => r.role === 'DETAILING_PARTNER' || r.role === 'INSTALLER_PARTNER')?.id ||
       undefined
     );
   }
@@ -2537,7 +2537,7 @@ export class DatabaseStorage implements IStorage {
     const staffUsers = await db
       .select()
       .from(users)
-      .where(inArray(users.role, ['PARTNER_STAFF', 'DETAILING_PARTNER']))
+      .where(inArray(users.role, ['PARTNER_STAFF', 'DETAILING_PARTNER', 'INSTALLER_PARTNER']))
       .orderBy(desc(users.createdAt));
     if (staffUsers.length === 0) return [];
 
@@ -2574,7 +2574,7 @@ export class DatabaseStorage implements IStorage {
       .where(and(
         eq(partnerStaffAssignments.partnerId, partnerId),
         eq(partnerStaffAssignments.status, 'active'),
-        inArray(users.role, ['PARTNER_STAFF', 'DETAILING_PARTNER'])
+        inArray(users.role, ['PARTNER_STAFF', 'DETAILING_PARTNER', 'INSTALLER_PARTNER'])
       ))
       .orderBy(desc(users.createdAt));
     return rows.map(r => r.user);
@@ -2587,7 +2587,7 @@ export class DatabaseStorage implements IStorage {
       .select()
       .from(users)
       .where(and(
-        inArray(users.role, ['PARTNER_STAFF', 'DETAILING_PARTNER']),
+        inArray(users.role, ['PARTNER_STAFF', 'DETAILING_PARTNER', 'INSTALLER_PARTNER']),
         notExists(
           db.select({ one: sql`1` })
             .from(partnerStaffAssignments)
@@ -4639,7 +4639,7 @@ export class DatabaseStorage implements IStorage {
       .where(and(
         eq(partnerStaffAssignments.partnerId, partnerId),
         eq(partnerStaffAssignments.status, 'active'),
-        eq(users.role, 'DETAILING_PARTNER')
+        inArray(users.role, ['DETAILING_PARTNER', 'INSTALLER_PARTNER'])
       ))
       .groupBy(users.id, users.name)
       .orderBy(desc(sql`COUNT(DISTINCT job_cards.id) FILTER (WHERE ${completedFilter})`));

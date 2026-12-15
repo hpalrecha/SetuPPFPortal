@@ -1,3 +1,4 @@
+import { ROLE_LABEL } from "@/lib/auth";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, User, Mail, MessageCircle, Smartphone } from "lucide-react";
@@ -225,7 +226,7 @@ export function Header({ onToggleSidebar }: HeaderProps) {
                     {user?.email || "User"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {user?.role?.replace("_", " ") || "Role"}
+                    {(user?.roleName && ROLE_LABEL[user.roleName]) || user?.role?.replace("_", " ") || "Role"}
                   </p>
                 </div>
                 <div className="w-7 h-7 sm:w-8 sm:h-8 bg-primary/10 rounded-full flex items-center justify-center">

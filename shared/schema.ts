@@ -28,7 +28,12 @@ export const userRoleEnum = pgEnum('user_role', [
   'SALES_PERSON',
   'PARTNER_ADMIN',
   'PARTNER_STAFF',
-  'DETAILING_PARTNER'
+  'DETAILING_PARTNER',
+  // Company roles (see server/companyRoles.ts) and the installer twin of DETAILING_PARTNER.
+  'NSM',
+  'ASM',
+  'ACCOUNTS',
+  'INSTALLER_PARTNER'
 ]);
 
 export const partnerTypeEnum = pgEnum('partner_type', ['STUDIO', 'INSTALLER']);
@@ -218,6 +223,8 @@ export const users = pgTable("users", {
   showroomId: uuid("showroom_id").references(() => showrooms.id),
   partnerId: uuid("partner_id"),
   allowedStates: jsonb("allowed_states").$type<string[]>(),
+  // ASM only: dealership ids this Area Sales Manager covers.
+  allowedDealershipIds: jsonb("allowed_dealership_ids").$type<string[]>(),
   isActive: boolean("is_active").default(true),
   name: text("name").notNull(),
   emailVerified: boolean("email_verified").default(false),

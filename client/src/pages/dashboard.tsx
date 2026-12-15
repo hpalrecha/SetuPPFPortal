@@ -5,9 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth";
+import { ROLE_LABEL } from "@/lib/auth";
 import { useLocation } from "wouter";
 import ActivityTimeline from "@/components/dashboard/ActivityTimeline";
 import ConnectionsSection from "@/components/dashboard/ConnectionsSection";
+import AccountsDashboard from "@/components/dashboard/AccountsDashboard";
 import { 
   BarChart3, 
   Clock, 
@@ -127,7 +129,13 @@ const formatRange = (r: { from: string; to: string }) => {
 
 const COLORS = ['#8884d8', '#82ca9d', '#ffc658', '#ff7300', '#00ff88'];
 
+// Accounts gets its own billing view; everyone else the main dashboard.
 export default function DashboardPage() {
+  const { user } = useAuth();
+  return user?.roleName === 'ACCOUNTS' ? <AccountsDashboard /> : <MainDashboard />;
+}
+
+function MainDashboard() {
   const [, setLocation] = useLocation();
   const { user } = useAuth();
   
@@ -381,7 +389,8 @@ export default function DashboardPage() {
   };
   const roleLabel = roleLabels[effectiveRole || ''] || 'User';
   const orgName = myOem?.name || myDealership?.name || myShowroom?.name || myPartner?.displayName || '';
-  const identityLine = `${orgName ? orgName + ' ' : ''}${roleLabel}`;
+  const shownRole = (user?.roleName && ROLE_LABEL[user.roleName]) || roleLabel;
+  const identityLine = `${orgName ? orgName + ' ' : ''}${shownRole}`;
 
   // Compact growth label for ranked lists: null = no activity in the previous period.
   const renderGrowthText = (growth: number | null | undefined) => {

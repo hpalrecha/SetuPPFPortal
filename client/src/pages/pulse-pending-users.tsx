@@ -320,6 +320,10 @@ export default function PulsePendingUsersPage() {
                   <option value="PARTNER_ADMIN">Partner Admin</option>
                   <option value="PARTNER_STAFF">Partner Staff / Installer</option>
                   <option value="DETAILING_PARTNER">Detailing Partner</option>
+                  <option value="INSTALLER_PARTNER">Installer Partner</option>
+                  <option value="NSM">NSM</option>
+                  <option value="ASM">ASM</option>
+                  <option value="ACCOUNTS">Accounts</option>
                 </select>
               </div>
 
@@ -371,7 +375,11 @@ export default function PulsePendingUsersPage() {
                                user.role === 'SALES_PERSON' ? 'Sales Person' :
                                user.role === 'PARTNER_ADMIN' ? 'Partner Admin' :
                                user.role === 'PARTNER_STAFF' ? 'Installer (Staff)' :
-                               user.role === 'DETAILING_PARTNER' ? 'Detailing Partner' : user.role}
+                               user.role === 'DETAILING_PARTNER' ? 'Detailing Partner' :
+                               user.role === 'INSTALLER_PARTNER' ? 'Installer Partner' :
+                               user.role === 'NSM' ? 'NSM' :
+                               user.role === 'ASM' ? 'ASM' :
+                               user.role === 'ACCOUNTS' ? 'Accounts' : user.role}
                             </Badge>
                           </TableCell>
                           <TableCell className="font-mono text-xs text-muted-foreground">{user.role}</TableCell>
@@ -638,6 +646,7 @@ export default function PulsePendingUsersPage() {
                 >
                   <option value="PARTNER_ADMIN">Partner Admin (PARTNER_ADMIN)</option>
                   <option value="DETAILING_PARTNER">Detailing Partner (DETAILING_PARTNER)</option>
+                  <option value="INSTALLER_PARTNER">Installer Partner (INSTALLER_PARTNER)</option>
                   <option value="PARTNER_STAFF">Partner Staff / Installer (PARTNER_STAFF)</option>
                   <option value="DEALERSHIP_ADMIN">Dealership Admin (DEALERSHIP_ADMIN)</option>
                   <option value="SHOWROOM_MANAGER">Showroom Manager (SHOWROOM_MANAGER)</option>
@@ -645,6 +654,9 @@ export default function PulsePendingUsersPage() {
                   <option value="SUPER_ADMIN">Super Admin (SUPER_ADMIN)</option>
                   <option value="ADMIN">Admin (ADMIN)</option>
                   <option value="MANAGER">Manager (MANAGER)</option>
+                  <option value="NSM">NSM - National Sales Manager (NSM)</option>
+                  <option value="ASM">ASM - Area Sales Manager (ASM)</option>
+                  <option value="ACCOUNTS">Accounts (ACCOUNTS)</option>
                   <option value="OEM_ADMIN">OEM Admin (OEM_ADMIN)</option>
                 </select>
               </div>

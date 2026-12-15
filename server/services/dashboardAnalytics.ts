@@ -17,6 +17,8 @@ import { db } from "../db";
 export interface DashboardScope {
   oemId?: string;
   dealershipId?: string;
+  /** ASM: limit to these dealerships (empty list = nothing). */
+  dealershipIds?: string[];
   showroomId?: string;
   brand?: string;
   /** Inclusive IST dates, YYYY-MM-DD. */
@@ -76,10 +78,15 @@ function inRange(col: SQL, from: string, to: string): SQL {
 }
 
 // Tenant + brand filter on the work order aliased `wo`.
-function woScope(s: Pick<DashboardScope, "oemId" | "dealershipId" | "showroomId" | "brand">): SQL {
+function woScope(s: Pick<DashboardScope, "oemId" | "dealershipId" | "dealershipIds" | "showroomId" | "brand">): SQL {
   const parts: SQL[] = [sql`wo.deleted_at IS NULL`];
   if (s.oemId) parts.push(sql`wo.oem_id = ${s.oemId}`);
   if (s.dealershipId) parts.push(sql`wo.dealership_id = ${s.dealershipId}`);
+  if (s.dealershipIds) {
+    parts.push(s.dealershipIds.length
+      ? sql`wo.dealership_id IN (${sql.join(s.dealershipIds.map((d) => sql`${d}::uuid`), sql`, `)})`
+      : sql`false`);
+  }
   if (s.showroomId) parts.push(sql`wo.showroom_id = ${s.showroomId}`);
   if (s.brand) {
     parts.push(sql`EXISTS (SELECT 1 FROM services sv WHERE sv.id = wo.service_id AND lower(trim(sv.product_brand)) = lower(${s.brand}))`);
@@ -362,6 +369,7 @@ export async function getServicePopularity(s: DashboardScope) {
 export async function getActivityTimeline(opts: {
   oemId?: string;
   dealershipId?: string;
+  dealershipIds?: string[];
   showroomId?: string;
   partnerId?: string;
   brand?: string;

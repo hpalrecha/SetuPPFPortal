@@ -1,5 +1,5 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import { AuthService, type AuthUser, type LoginCredentials } from '@/lib/auth';
+import { AuthService, withBaseRole, type AuthUser, type LoginCredentials } from '@/lib/auth';
 import { queryClient } from '@/lib/queryClient';
 
 interface AuthContextType {
@@ -13,7 +13,9 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
+  const [user, setRawUser] = useState<AuthUser | null>(null);
+  // NSM / ASM / ACCOUNTS / INSTALLER_PARTNER run with their base role's screens (see lib/auth.ts).
+  const setUser = (u: AuthUser | null) => setRawUser(withBaseRole(u));
   const [isLoading, setIsLoading] = useState(true);
 
   const loadUser = async () => {

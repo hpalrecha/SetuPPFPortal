@@ -10,6 +10,7 @@
 export type Party = 'company' | 'detailer' | 'dealership';
 export type Who =
   | 'admin' | 'manager' | 'super_admin' | 'admin_and_super'
+  | 'asm' | 'nsm' | 'accounts'   // ASM = only for their dealerships; accounts = billing team
   | 'assigned_detailer' | 'partner_admin'
   | 'sales' | 'showroom_manager' | 'dealership_admin' | 'customer';
 // Any channel registered in channels.ts (EMAIL, WHATSAPP, PUSH, SMS built in; more can be added).
@@ -82,7 +83,7 @@ export const DEFAULT_RULES: Rule[] = [
       anchor: 'status_since', offsetMin: 0, party: 'company', level: 1, who: 'admin', channels: ['PUSH', 'EMAIL'],
       event: 'wo_needs_partner', title: 'Assign a partner — {vehicle}', body: 'Booking {vehicle} at {showroom} has no partner. Please assign one.' }),
   r({ id: 'wo_submitted_unassigned_4h', entity: 'work_order', statuses: ['SUBMITTED'], cond: ['no_partner'],
-      anchor: 'status_since', offsetMin: 4 * H, party: 'company', level: 2, who: 'manager', channels: ['EMAIL'],
+      anchor: 'status_since', offsetMin: 4 * H, party: 'company', level: 2, who: 'asm', channels: ['EMAIL'],
       event: 'wo_needs_partner_escalation', title: 'Booking unassigned 4h — {vehicle}', body: 'Booking {vehicle} at {showroom} is still without a partner after 4 hours.' }),
 
   // ── Job card: assigned → accept ──────────────────────────────────────
@@ -130,7 +131,7 @@ export const DEFAULT_RULES: Rule[] = [
       party: 'dealership', level: 1, who: 'sales', channels: ['EMAIL'],
       event: 'job_card_rescheduled', title: 'New slot {when} — {vehicle}', body: 'Job for {vehicle} moved to {when}. Reason: {reason}' }),
   r({ id: 'jc_resched_cap', entity: 'job_card', statuses: ['RESCHEDULED'], cond: ['reschedule_cap'], anchor: 'status_since', offsetMin: 0,
-      party: 'company', level: 2, who: 'manager', channels: ['EMAIL'],
+      party: 'company', level: 2, who: 'asm', channels: ['EMAIL'],
       event: 'job_card_reschedule_cap', title: 'Reschedule cap hit — {vehicle}', body: 'Job {jobId} ({vehicle}) has been rescheduled {reschedules} times.' }),
   r({ id: 'jc_preinstall_fail_pa', entity: 'job_card', statuses: [...SCHED, 'REACHED'], cond: ['preinstall_fail', 'not_started'],
       anchor: 'status_since', offsetMin: 0, party: 'detailer', level: 2, who: 'partner_admin', channels: ['PUSH'],
@@ -174,6 +175,9 @@ export const DEFAULT_RULES: Rule[] = [
   r({ id: 'jc_approved_pa', entity: 'job_card', statuses: ['APPROVED', 'PENDING_SALES_INVOICE', 'INVOICE_RAISED', 'WARRANTY_REGISTRATION', 'PAYMENT_PENDING'],
       anchor: 'approved_at', offsetMin: 0, party: 'detailer', level: 2, who: 'partner_admin', channels: ['WHATSAPP'], wa: 'job_card_approved',
       event: 'job_card_approved', title: 'Approved — {vehicle}', body: 'Job {jobId} ({vehicle}) is approved. Payout is queued.' }),
+  r({ id: 'jc_approved_accounts', entity: 'job_card', statuses: ['APPROVED', 'PENDING_SALES_INVOICE', 'INVOICE_RAISED', 'WARRANTY_REGISTRATION', 'PAYMENT_PENDING'],
+      anchor: 'approved_at', offsetMin: 0, party: 'company', level: 2, who: 'accounts', channels: ['PUSH', 'EMAIL'],
+      event: 'job_card_approved_billing', title: 'Approved, ready for billing — {vehicle}', body: 'Job {jobId} ({vehicle}) at {showroom} is approved and ready for billing: {link}' }),
 
   // ── Rework ───────────────────────────────────────────────────────────
   r({ id: 'rw_permission_admin', entity: 'job_card', statuses: ['REWORK_PERMISSION_REQUESTED'], anchor: 'status_since', offsetMin: 0,
@@ -208,11 +212,14 @@ export const DEFAULT_RULES: Rule[] = [
   r({ id: 'bl_raised_da', entity: 'job_card', statuses: ['INVOICE_RAISED', 'PAYMENT_PENDING'], anchor: 'invoice_raised_at', offsetMin: 0,
       party: 'dealership', level: 3, who: 'dealership_admin', channels: ['EMAIL'],
       event: 'invoice_raised', title: 'Invoice raised — {vehicle}', body: 'Invoice for {vehicle} ({showroom}) is raised.' }),
+  r({ id: 'bl_raised_accounts', entity: 'job_card', statuses: ['INVOICE_RAISED', 'PAYMENT_PENDING'], anchor: 'invoice_raised_at', offsetMin: 0,
+      party: 'company', level: 2, who: 'accounts', channels: ['EMAIL'],
+      event: 'invoice_raised', title: 'Invoice raised — {vehicle}', body: 'Invoice for {vehicle} ({showroom}) is raised. Track payment: {link}' }),
   r({ id: 'bl_payment_15d', entity: 'job_card', statuses: ['INVOICE_RAISED', 'PAYMENT_PENDING'], anchor: 'invoice_raised_at', offsetMin: 15 * D,
       party: 'dealership', level: 3, who: 'dealership_admin', channels: ['EMAIL'],
       event: 'payment_reminder', title: 'Payment reminder — {vehicle}', body: 'Payment for {vehicle} ({showroom}) is due.' }),
   r({ id: 'bl_payment_30d', entity: 'job_card', statuses: ['INVOICE_RAISED', 'PAYMENT_PENDING'], anchor: 'invoice_raised_at', offsetMin: 30 * D,
-      party: 'company', level: 2, who: 'manager', channels: ['EMAIL'],
+      party: 'company', level: 2, who: 'accounts', channels: ['EMAIL'],
       event: 'payment_overdue', title: 'Payment overdue 30 days — {vehicle}', body: 'Payment for {vehicle} ({showroom}) is 30 days overdue.' }),
   r({ id: 'bl_closed_pa', entity: 'job_card', statuses: ['CLOSED'], anchor: 'status_since', offsetMin: 0,
       party: 'detailer', level: 2, who: 'partner_admin', channels: ['EMAIL'],
@@ -222,7 +229,9 @@ export const DEFAULT_RULES: Rule[] = [
 
 // Ladder per party: when a level has nobody active, the message climbs to the next one.
 export const LADDER: Record<Party, Who[]> = {
-  company: ['admin', 'manager', 'super_admin'],
+  // Company: ASM (their dealerships) → NSM → manager → super admin. Accounts sits outside the
+  // ladder; with no accounts user its messages go to admins (see recipients.ts).
+  company: ['admin', 'asm', 'nsm', 'manager', 'super_admin'],
   detailer: ['assigned_detailer', 'partner_admin', 'super_admin'],
   dealership: ['sales', 'showroom_manager', 'dealership_admin'],
 };

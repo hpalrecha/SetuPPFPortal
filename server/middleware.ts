@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { authService, type AuthUser } from './auth';
 import { storage } from './storage.js';
+import { baseRole, isAliasRole, companyRoleBlock } from './companyRoles';
 
 declare global {
   namespace Express {
@@ -33,6 +34,16 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
 
     if (!user) {
       return res.status(401).json({ error: 'Invalid token' });
+    }
+
+    // Alias roles reuse a base role's permissions (see companyRoles.ts); keep the real name.
+    if (isAliasRole(user.role)) {
+      user.roleName = user.role;
+      user.role = baseRole(user.role);
+      if (user.roleName === 'ASM') {
+        const fresh = await storage.getUser(user.id);
+        user.allowedDealershipIds = ((fresh as any)?.allowedDealershipIds as string[] | null) ?? [];
+      }
     }
 
     // Staff partner sets are NOT trusted from the (7-day) token — attach fresh
@@ -72,6 +83,9 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
         console.log(`[view-as] ${real.name} (${adminId}) as ${user.name} (${viewedId}): ${req.method} ${path}`);
       }
     }
+
+    const blocked = await companyRoleBlock(req, user);
+    if (blocked) return res.status(403).json({ error: blocked });
 
     req.user = user;
     next();
