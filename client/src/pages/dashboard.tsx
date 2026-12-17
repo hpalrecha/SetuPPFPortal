@@ -6,6 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/hooks/use-auth";
 import { ROLE_LABEL } from "@/lib/auth";
+import { ServedSoFar } from "@/components/dashboard/ServedSoFar";
 import { useLocation } from "wouter";
 import ActivityTimeline from "@/components/dashboard/ActivityTimeline";
 import ConnectionsSection from "@/components/dashboard/ConnectionsSection";
@@ -518,6 +519,9 @@ function MainDashboard() {
           )}
         </div>
       </div>
+
+      {/* All-time vehicles served, by OEM and model (ignores the filters below) */}
+      {!isPartnerUser && <ServedSoFar />}
 
       {/* Dashboard filters: period drives KPIs and ranked lists; brand/OEM apply everywhere */}
       {!isPartnerUser && (

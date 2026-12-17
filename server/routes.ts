@@ -3162,6 +3162,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // All-time vehicles served, by OEM and model (role-scoped; ignores period / brand filters).
+  app.get("/api/dashboard/served", authenticate, async (req, res) => {
+    try {
+      const scope = resolveDashboardScope(req);
+      if (!scope) return res.status(400).json({ error: "OEM ID required" });
+      const { oemId, dealershipId, dealershipIds, showroomId } = scope;
+      const s = { oemId: ['SUPER_ADMIN', 'ADMIN', 'MANAGER'].includes(req.user!.role) ? undefined : oemId, dealershipId, dealershipIds, showroomId };
+      res.json(await dashboardCached('served', s, () => dashboardAnalytics.getServedSoFar(s)));
+    } catch (error) {
+      console.error("Dashboard served error:", error);
+      res.status(500).json({ error: "Failed to fetch served data" });
+    }
+  });
+
   app.get("/api/dashboard/charts/orders-trend", authenticate,
     dashboardChart('orders-trend', s => dashboardAnalytics.getOrdersRevenueTrend(s)));
   app.get("/api/dashboard/charts/monthly-trends", authenticate,
