@@ -13,6 +13,8 @@
 // and keeps the real one in req.user.roleName. The guards below add the limits in one place.
 import type { Request } from 'express';
 import { storage } from './storage.js';
+import { db } from './db';
+import { sql } from 'drizzle-orm';
 
 export const COMPANY_ROLES = ['NSM', 'ASM', 'ACCOUNTS'] as const;
 const BASE_ROLE: Record<string, string> = {
@@ -147,4 +149,43 @@ export function scopeWorkOrdersForRole(user: any, rows: any[]): any[] {
   }
   if (user.roleName === 'ACCOUNTS') return [];
   return rows;
+}
+
+// ---- ASM coverage by state --------------------------------------------------------------------
+// An ASM covers the dealerships ticked for them plus every dealership in their states
+// (users.allowed_states). Dealership.state is mostly blank, so a dealership is "in" a state when it
+// or any of its showrooms is. State names are compared loosely ("AndhraPradesh" = "Andhra Pradesh").
+export const stateKey = (s: string) => s.toLowerCase().replace(/[^a-z]/g, '');
+
+let stateCache: { at: number; byState: Map<string, { label: string; ids: Set<string> }> } | null = null;
+
+/** state key -> { label, dealership ids }, cached for 60 s. */
+export async function dealershipsByState() {
+  if (stateCache && Date.now() - stateCache.at < 60_000) return stateCache.byState;
+  const r: any = await db.execute(sql`
+    SELECT trim(state) AS state, dealership_id AS id FROM showrooms
+     WHERE state IS NOT NULL AND trim(state) <> '' AND dealership_id IS NOT NULL
+    UNION
+    SELECT trim(state), id FROM dealerships WHERE state IS NOT NULL AND trim(state) <> ''`);
+  const byState = new Map<string, { label: string; ids: Set<string> }>();
+  for (const row of (r?.rows ?? r) as { state: string; id: string }[]) {
+    const k = stateKey(row.state);
+    if (!k) continue;
+    if (!byState.has(k)) byState.set(k, { label: row.state, ids: new Set() });
+    const e = byState.get(k)!;
+    if (row.state.includes(' ') && !e.label.includes(' ')) e.label = row.state; // prefer "Andhra Pradesh"
+    e.ids.add(row.id);
+  }
+  stateCache = { at: Date.now(), byState };
+  return byState;
+}
+
+/** Effective dealership ids for an ASM: ticked ids plus everything in their states. */
+export async function asmDealershipIds(ids: string[] | null | undefined, states: string[] | null | undefined): Promise<string[]> {
+  const out = new Set(ids ?? []);
+  if (states?.length) {
+    const byState = await dealershipsByState();
+    for (const st of states) byState.get(stateKey(st))?.ids.forEach((id) => out.add(id));
+  }
+  return Array.from(out);
 }
