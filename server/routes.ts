@@ -1364,7 +1364,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const byState = await dealershipsByState();
       res.json(Array.from(byState.values())
-        .map(e => ({ state: e.label, dealerships: e.ids.size }))
+        .map(e => ({ state: e.label, dealerships: e.ids.size, ids: Array.from(e.ids) }))
         .sort((a, b) => a.state.localeCompare(b.state)));
     } catch (error) {
       console.error("Get dealership states error:", error);

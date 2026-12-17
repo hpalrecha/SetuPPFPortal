@@ -1,5 +1,5 @@
 import { DealershipChecklist } from "@/components/DealershipChecklist";
-import { StateChecklist } from "@/components/StateChecklist";
+import { StateChecklist, useStateDealershipIds } from "@/components/StateChecklist";
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -85,6 +85,7 @@ export default function PulsePendingUsersPage() {
   const [editRole, setEditRole] = useState<string>("");
   const [asmDealerships, setAsmDealerships] = useState<string[]>([]);
   const [asmStates, setAsmStates] = useState<string[]>([]);
+  const asmStateIds = useStateDealershipIds(asmStates);
   const setEditingUserRole = (u: any | null) => {
     setEditingUserRoleRaw(u);
     setEditRole(u?.role || "");
@@ -148,8 +149,8 @@ export default function PulsePendingUsersPage() {
     name: string; email: string; phone: string; password: string;
     isActive: boolean; showServicePrices: boolean; role: string;
   }) => {
-    if (updates.role === 'ASM' && asmDealerships.length === 0) {
-      toast({ title: "Pick dealerships", description: "Select at least one dealership for this ASM.", variant: "destructive" });
+    if (updates.role === 'ASM' && asmDealerships.length === 0 && asmStates.length === 0) {
+      toast({ title: "Pick dealerships", description: "Select at least one state or dealership for this ASM.", variant: "destructive" });
       return;
     }
     setBusyId(userId);
@@ -703,7 +704,7 @@ export default function PulsePendingUsersPage() {
               {editRole === 'ASM' && (
                 <>
                   <StateChecklist value={asmStates} onChange={setAsmStates} />
-                  <DealershipChecklist value={asmDealerships} onChange={setAsmDealerships} />
+                  <DealershipChecklist value={asmDealerships} onChange={setAsmDealerships} viaState={asmStateIds} />
                 </>
               )}
 

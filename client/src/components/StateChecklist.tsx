@@ -3,17 +3,26 @@ import { Label } from "@/components/ui/label";
 
 // ASM coverage by state: every dealership in a ticked state (its own state or any showroom's)
 // is covered automatically, including dealerships added later. Data: GET /api/dealership-states.
-const key = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+export const stateKey = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
 const pretty = (s: string) => s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/&/g, " & ").replace(/\s+/g, " ").trim();
 
+export type StateRow = { state: string; dealerships: number; ids: string[] };
+
+/** Dealership ids covered by the given states (same data as the picker). */
+export function useStateDealershipIds(states: string[]): Set<string> {
+  const { data = [] } = useQuery<StateRow[]>({ queryKey: ["/api/dealership-states"] });
+  const picked = new Set(states.map(stateKey));
+  return new Set(data.filter((r) => picked.has(stateKey(r.state))).flatMap((r) => r.ids ?? []));
+}
+
 export function StateChecklist({ value, onChange }: { value: string[]; onChange: (states: string[]) => void }) {
-  const { data: states = [], isLoading } = useQuery<{ state: string; dealerships: number }[]>({
+  const { data: states = [], isLoading } = useQuery<StateRow[]>({
     queryKey: ["/api/dealership-states"],
   });
-  const picked = new Set(value.map(key));
+  const picked = new Set(value.map(stateKey));
   const toggle = (state: string) =>
-    onChange(picked.has(key(state)) ? value.filter((v) => key(v) !== key(state)) : [...value, state]);
-  const covered = states.filter((s) => picked.has(key(s.state))).reduce((n, s) => n + s.dealerships, 0);
+    onChange(picked.has(stateKey(state)) ? value.filter((v) => stateKey(v) !== stateKey(state)) : [...value, state]);
+  const covered = states.filter((s) => picked.has(stateKey(s.state))).reduce((n, s) => n + s.dealerships, 0);
 
   return (
     <div className="space-y-2 rounded-lg border p-3" data-testid="asm-state-picker">
@@ -29,14 +38,14 @@ export function StateChecklist({ value, onChange }: { value: string[]; onChange:
       <div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">
         {isLoading && <span className="text-xs text-muted-foreground">Loading…</span>}
         {states.map((s) => {
-          const on = picked.has(key(s.state));
+          const on = picked.has(stateKey(s.state));
           return (
             <button
               key={s.state}
               type="button"
               onClick={() => toggle(s.state)}
               className={`rounded-full border px-2.5 py-1 text-xs transition ${on ? "border-primary bg-primary text-primary-foreground" : "bg-background hover:bg-muted"}`}
-              data-testid={`asm-state-${key(s.state)}`}
+              data-testid={`asm-state-${stateKey(s.state)}`}
             >
               {pretty(s.state)} <span className={on ? "opacity-80" : "text-muted-foreground"}>({s.dealerships})</span>
             </button>
