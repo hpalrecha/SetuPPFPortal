@@ -483,11 +483,13 @@ export function CreateWorkOrderModal({
         form.reset();
       }
 
-    } catch (error) {
+    } catch (error: any) {
       console.error(`Error ${isEditMode ? 'updating' : 'creating'} work order:`, error);
+      // Show the server's reason (e.g. "This dealership is not assigned to you"), not a bare "failed".
+      const reason = String(error?.message || '').replace(/^\d{3}:\s*/, '').trim();
       toast({
         title: "Error",
-        description: `Failed to ${isEditMode ? 'update' : 'create'} work order`,
+        description: reason || `Failed to ${isEditMode ? 'update' : 'create'} work order`,
         variant: "destructive",
       });
     } finally {
@@ -761,7 +763,9 @@ export function CreateWorkOrderModal({
                               <div className="max-h-[300px] overflow-auto">
                                 {filteredDealerships.length === 0 ? (
                                   <div className="py-6 text-center text-sm text-gray-500">
-                                    No dealerships found
+                                    {(user as any)?.roleName === 'ASM' && dealerships.length === 0
+                                      ? 'No dealerships are assigned to you yet. Ask an admin to assign them on the Users page.'
+                                      : 'No dealerships found'}
                                   </div>
                                 ) : (
                                   filteredDealerships.map((dealership: any) => (

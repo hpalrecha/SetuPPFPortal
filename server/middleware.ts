@@ -1,7 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { authService, type AuthUser } from './auth';
 import { storage } from './storage.js';
-import { baseRole, isAliasRole, companyRoleBlock } from './companyRoles';
+import { baseRole, isAliasRole, companyRoleBlock, asmDealershipIds } from './companyRoles';
 
 declare global {
   namespace Express {
@@ -42,7 +42,8 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       user.role = baseRole(user.role);
       if (user.roleName === 'ASM') {
         const fresh = await storage.getUser(user.id);
-        user.allowedDealershipIds = ((fresh as any)?.allowedDealershipIds as string[] | null) ?? [];
+        // Ticked dealerships plus every dealership in the ASM's states (users.allowed_states).
+        user.allowedDealershipIds = await asmDealershipIds((fresh as any)?.allowedDealershipIds, (fresh as any)?.allowedStates);
       }
     }
 

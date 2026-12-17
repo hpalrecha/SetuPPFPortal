@@ -1,4 +1,5 @@
 import { DealershipChecklist } from "@/components/DealershipChecklist";
+import { StateChecklist } from "@/components/StateChecklist";
 import { useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
@@ -83,10 +84,12 @@ export default function PulsePendingUsersPage() {
   // Live role + ASM dealerships for the edit dialog (the picker shows only when role = ASM).
   const [editRole, setEditRole] = useState<string>("");
   const [asmDealerships, setAsmDealerships] = useState<string[]>([]);
+  const [asmStates, setAsmStates] = useState<string[]>([]);
   const setEditingUserRole = (u: any | null) => {
     setEditingUserRoleRaw(u);
     setEditRole(u?.role || "");
     setAsmDealerships(Array.isArray(u?.allowedDealershipIds) ? u.allowedDealershipIds : []);
+    setAsmStates(u?.role === 'ASM' && Array.isArray(u?.allowedStates) ? u.allowedStates : []);
   };
   const [activeTab, setActiveTab] = useState<string>("pending");
 
@@ -163,7 +166,10 @@ export default function PulsePendingUsersPage() {
         showServicePrices: updates.showServicePrices,
       };
       if (updates.password) patchBody.password = updates.password;
-      if (updates.role === 'ASM') patchBody.allowedDealershipIds = asmDealerships;
+      if (updates.role === 'ASM') {
+        patchBody.allowedDealershipIds = asmDealerships;
+        patchBody.allowedStates = asmStates; // every dealership in these states is covered too
+      }
 
       const r = await fetch(`/api/users/${userId}`, {
         method: 'PATCH',
@@ -695,7 +701,10 @@ export default function PulsePendingUsersPage() {
               </div>
 
               {editRole === 'ASM' && (
-                <DealershipChecklist value={asmDealerships} onChange={setAsmDealerships} />
+                <>
+                  <StateChecklist value={asmStates} onChange={setAsmStates} />
+                  <DealershipChecklist value={asmDealerships} onChange={setAsmDealerships} />
+                </>
               )}
 
               <label className="flex items-center justify-between rounded-lg border p-3 cursor-pointer">

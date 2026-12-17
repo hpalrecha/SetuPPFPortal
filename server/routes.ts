@@ -1,4 +1,4 @@
-import { scopeJobCardsForRole, scopeWorkOrdersForRole } from './companyRoles';
+import { scopeJobCardsForRole, scopeWorkOrdersForRole, dealershipsByState } from './companyRoles';
 import { db } from './db';
 import { sql } from 'drizzle-orm';
 import type { Express, Request, Response } from "express";
@@ -1359,6 +1359,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // States for the ASM coverage picker (Users page): state label + how many dealerships it covers.
+  app.get("/api/dealership-states", authenticate, requireRole(['SUPER_ADMIN', 'ADMIN']), async (_req, res) => {
+    try {
+      const byState = await dealershipsByState();
+      res.json(Array.from(byState.values())
+        .map(e => ({ state: e.label, dealerships: e.ids.size }))
+        .sort((a, b) => a.state.localeCompare(b.state)));
+    } catch (error) {
+      console.error("Get dealership states error:", error);
+      res.status(500).json({ error: "Failed to fetch states" });
+    }
+  });
+
   app.get("/api/dealerships", authenticate, requireRole(['SUPER_ADMIN', 'ADMIN', 'MANAGER', 'OEM_ADMIN']), async (req, res) => {
     try {
       const { oemId, state, city, search, limit, offset } = req.query;
@@ -1444,6 +1457,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         offset: offset ? parseInt(offset as string) : undefined
       });
       
+      // ASM: only the dealerships assigned to them (pickers then offer nothing they can't use).
+      if (req.user!.roleName === 'ASM') {
+        const allowed = req.user!.allowedDealershipIds ?? [];
+        result.dealerships = result.dealerships.filter(d => allowed.includes(d.id));
+        result.total = result.dealerships.length;
+      }
+
       // Extract all dealership IDs
       const dealershipIds = result.dealerships.map(d => d.id);
       
