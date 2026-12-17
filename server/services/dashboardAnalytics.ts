@@ -478,3 +478,49 @@ function previousMonthRange(): { from: string; to: string } {
   const d = (dt: Date) => dt.toISOString().slice(0, 10);
   return { from: d(new Date(Date.UTC(y, m - 1, 1))), to: d(new Date(Date.UTC(y, m, 0))) };
 }
+
+/**
+ * "Served so far": every vehicle we have finished (primary job card approved or later), all time,
+ * grouped by OEM and then by vehicle model, with the OEM logo and model photo for the dashboard.
+ * Ignores the period/brand filters on purpose; only the caller's role scope applies.
+ */
+export async function getServedSoFar(s: Pick<DashboardScope, "oemId" | "dealershipId" | "dealershipIds" | "showroomId">) {
+  const scope = woScope(s);
+  const r = await rows<any>(sql`
+    SELECT o.id AS oem_id, o.name AS oem_name, COALESCE(o.photo_url, o.logo_url) AS oem_photo,
+           vm.id AS model_id, vm.model_name, vm.vehicle_type, vm.photo_url AS model_photo,
+           COUNT(*) AS served,
+           COUNT(*) FILTER (WHERE jc.approved_at >= date_trunc('month', now() + ${IST}) - ${IST}) AS this_month,
+           MAX(jc.approved_at) AS last_at
+    FROM job_cards jc
+    JOIN work_orders wo ON wo.id = jc.work_order_id
+    JOIN oems o ON o.id = wo.oem_id
+    LEFT JOIN vehicle_models vm ON vm.id = wo.vehicle_model_id
+    WHERE ${scope} AND ${PRIMARY_JC} AND jc.status IN ${COMPLETED}
+      AND o.name NOT ILIKE 'ZZZ %' -- notification test OEM
+    GROUP BY o.id, o.name, o.photo_url, o.logo_url, vm.id, vm.model_name, vm.vehicle_type, vm.photo_url`);
+
+  const byOem = new Map<string, any>();
+  for (const x of r) {
+    let oem = byOem.get(x.oem_id);
+    if (!oem) {
+      oem = { id: x.oem_id, name: x.oem_name, photoUrl: x.oem_photo ?? null, served: 0, thisMonth: 0, models: [] as any[] };
+      byOem.set(x.oem_id, oem);
+    }
+    const served = num(x.served), thisMonth = num(x.this_month);
+    oem.served += served;
+    oem.thisMonth += thisMonth;
+    oem.models.push({
+      id: x.model_id ?? 'unknown', name: x.model_name ?? 'Other', vehicleType: x.vehicle_type ?? null,
+      photoUrl: x.model_photo ?? null, served, thisMonth, lastAt: x.last_at,
+    });
+  }
+  const oems = Array.from(byOem.values()).sort((a, b) => b.served - a.served);
+  for (const o of oems) o.models.sort((a: any, b: any) => b.served - a.served);
+  return {
+    total: oems.reduce((n, o) => n + o.served, 0),
+    thisMonth: oems.reduce((n, o) => n + o.thisMonth, 0),
+    models: oems.reduce((n, o) => n + o.models.length, 0),
+    oems,
+  };
+}
