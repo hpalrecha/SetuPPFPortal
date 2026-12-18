@@ -1,4 +1,5 @@
 import { DealershipChecklist } from "@/components/DealershipChecklist";
+import { StateChecklist, useStateDealershipIds } from "@/components/StateChecklist";
 import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -83,6 +84,9 @@ export function CreateUserModal({
   });
 
   const selectedRole = form.watch("role");
+  // ASM coverage = dealerships in the picked states + any ticked by hand (same as the edit dialog).
+  const asmStates = selectedRole === 'ASM' ? (form.watch("allowedStates") || []) : [];
+  const asmStateIds = useStateDealershipIds(asmStates);
 
   // Fetch OEMs
   const { data: oems = [] } = useQuery({
@@ -111,8 +115,8 @@ export function CreateUserModal({
   });
 
   const onSubmit = async (data: UserFormData) => {
-    if (data.role === 'ASM' && !(data.allowedDealershipIds || []).length) {
-      toast({ title: "Pick dealerships", description: "Select at least one dealership for this ASM.", variant: "destructive" });
+    if (data.role === 'ASM' && !(data.allowedDealershipIds || []).length && !(data.allowedStates || []).length) {
+      toast({ title: "Pick states or dealerships", description: "Select at least one state or dealership for this ASM.", variant: "destructive" });
       return;
     }
     try {
@@ -383,10 +387,17 @@ export function CreateUserModal({
             />
 
             {selectedRole === 'ASM' && (
-              <DealershipChecklist
-                value={form.watch("allowedDealershipIds") || []}
-                onChange={(ids) => form.setValue("allowedDealershipIds", ids)}
-              />
+              <div className="space-y-4">
+                <StateChecklist
+                  value={form.watch("allowedStates") || []}
+                  onChange={(states) => form.setValue("allowedStates", states)}
+                />
+                <DealershipChecklist
+                  value={form.watch("allowedDealershipIds") || []}
+                  onChange={(ids) => form.setValue("allowedDealershipIds", ids)}
+                  viaState={asmStateIds}
+                />
+              </div>
             )}
 
             {selectedRole === 'MANAGER' && (

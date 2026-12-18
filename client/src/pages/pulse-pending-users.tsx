@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/use-auth";
 import type { User as StaffUser, Partner } from "@shared/schema";
 import { PasswordInput } from "@/components/ui/password-input";
+import { CreateUserModal } from "@/components/modals/CreateUserModal";
 
 const authHeaders = () => ({ 'Authorization': `Bearer ${localStorage.getItem('auth_token')}` });
 
@@ -93,6 +94,8 @@ export default function PulsePendingUsersPage() {
     setAsmStates(u?.role === 'ASM' && Array.isArray(u?.allowedStates) ? u.allowedStates : []);
   };
   const [activeTab, setActiveTab] = useState<string>("pending");
+  const [addUserOpen, setAddUserOpen] = useState(false);
+  const canAddUser = currentUser?.role === 'SUPER_ADMIN' || currentUser?.role === 'ADMIN';
 
   const headerText: Record<string, { title: string; subtitle: string }> = {
     pending: {
@@ -331,6 +334,11 @@ export default function PulsePendingUsersPage() {
           ) : (
             <div className="space-y-4">
               <div className="flex justify-end gap-2 items-center">
+                {canAddUser && (
+                  <Button size="sm" className="mr-auto" onClick={() => setAddUserOpen(true)} data-testid="button-all-users-add">
+                    <UserPlus className="h-4 w-4 mr-1.5" /> Add User
+                  </Button>
+                )}
                 <div className="relative">
                   <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <input
@@ -761,6 +769,15 @@ export default function PulsePendingUsersPage() {
           </Card>
         </div>
       )}
+
+      <CreateUserModal
+        open={addUserOpen}
+        onOpenChange={setAddUserOpen}
+        onSuccess={() => {
+          queryClient.invalidateQueries({ queryKey: ["/api/admin/all-users"] });
+          queryClient.invalidateQueries({ queryKey: ["/api/users"] });
+        }}
+      />
     </div>
   );
 }
