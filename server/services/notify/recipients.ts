@@ -2,8 +2,8 @@
 // OEM only hears about that OEM's work. If nobody active sits at the asked level, the message
 // climbs the party's ladder (see LADDER) so it is never silently lost.
 import { db } from '../../db';
-import { users } from '@shared/schema';
-import { inArray } from 'drizzle-orm';
+import { users, oems } from '@shared/schema';
+import { eq, inArray } from 'drizzle-orm';
 import { LADDER, type Party, type Who } from './rules';
 
 export interface Recipient {
@@ -30,11 +30,15 @@ export class Directory {
   private byId = new Map<string, U | null>();
   private skip = excluded();
   private scope: string[] = [];   // test mode: only users of these OEMs may receive anything
+  // Demo brands (oems.is_demo): their work is heard only by users of that same brand, never by
+  // company-wide staff, so recording or testing a demo job never messages real people.
+  private demoOems = new Set<string>();
 
   static async load(testOemIds: string[] = []): Promise<Directory> {
     const d = new Directory();
     d.scope = testOemIds;
     const rows = await db.select().from(users).where(inArray(users.role, ROLES as any));
+    for (const o of await db.select({ id: oems.id }).from(oems).where(eq(oems.isDemo, true))) d.demoOems.add(o.id);
     for (const u of rows) {
       d.byId.set(u.id, u);
       if (!d.ok(u)) continue;
@@ -61,7 +65,14 @@ export class Directory {
   }
 
   role(role: string, wo: any, scope?: (u: U) => boolean): U[] {
-    return (this.byRole.get(role) || []).filter(u => (!u.oemId || !wo?.oemId || u.oemId === wo.oemId) && (!scope || scope(u)));
+    const demo = !!wo?.oemId && this.demoOems.has(wo.oemId);
+    return (this.byRole.get(role) || []).filter(u =>
+      (demo ? u.oemId === wo.oemId : (!u.oemId || !wo?.oemId || u.oemId === wo.oemId)) && (!scope || scope(u)));
+  }
+
+  /** A demo-brand job may only reach users of that brand (see demoOems). */
+  allowsFor(u: U, wo: any): boolean {
+    return !wo?.oemId || !this.demoOems.has(wo.oemId) || u.oemId === wo.oemId;
   }
 }
 
@@ -78,7 +89,7 @@ async function direct(who: Who, jc: any, wo: any, dir: Directory): Promise<Recip
     case 'accounts': return dir.role('ACCOUNTS', wo).map(asR);
     case 'assigned_detailer': {
       const u = await dir.user(jc?.assignedInstallerId);
-      return u ? [asR(u)] : [];
+      return u && dir.allowsFor(u, wo) ? [asR(u)] : [];
     }
     case 'partner_admin': {
       const pid = jc?.partnerId || wo?.assignedPartnerId;
@@ -86,7 +97,7 @@ async function direct(who: Who, jc: any, wo: any, dir: Directory): Promise<Recip
     }
     case 'sales': {
       const u = (await dir.user(wo?.salesPersonId)) || (await dir.user(wo?.createdByUserId));
-      return u ? [asR(u)] : [];
+      return u && dir.allowsFor(u, wo) ? [asR(u)] : [];
     }
     case 'showroom_manager': return dir.role('SHOWROOM_MANAGER', wo, u => u.showroomId === wo?.showroomId).map(asR);
     case 'dealership_admin': return dir.role('DEALERSHIP_ADMIN', wo, u => u.dealershipId === wo?.dealershipId).map(asR);
