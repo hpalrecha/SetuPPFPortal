@@ -26,7 +26,7 @@ const one = async <T>(q: Promise<T[]>) => (await q)[0];
 const oem = await one(db.select().from(S.oems).where(eq(S.oems.id, OEM)));
 if (!oem || oem.brandCode !== 'ZZZNOTIFY') { console.error('refusing: OEM is not the ZZZNOTIFY test OEM'); process.exit(1); }
 const showroom = await one(db.select().from(S.showrooms).where(eq(S.showrooms.oemId, OEM)));
-const partner = await one(db.select().from(S.partners).where(eq(S.partners.displayName, 'ZZZ Notify Test Partner')));
+const partner = await one(db.select().from(S.partners).where(eq(S.partners.displayName, 'Demo ShinePro Detailing')));
 const model = await one(db.select().from(S.vehicleModels).where(eq(S.vehicleModels.oemId, OEM)));
 const service = await one(db.select().from(S.services).limit(1));
 const user = async (tag: string) => (await one(db.select().from(S.users).where(eq(S.users.username, `zzz_notify_${tag}`))))!;

@@ -31,16 +31,16 @@ const colsOf = async t => new Set((await pool.query(`select column_name from inf
 const pick = (have, obj) => Object.fromEntries(Object.entries(obj).filter(([k, v]) => have.has(k) && v !== undefined));
 
 try {
-  const oemId = await findOrCreate('oems', 'brand_code=$1', ['ZZZNOTIFY'], { name: 'ZZZ Notify Test', brand_code: 'ZZZNOTIFY' });
+  const oemId = await findOrCreate('oems', 'brand_code=$1', ['ZZZNOTIFY'], { name: 'Demo Aurora Motors', brand_code: 'ZZZNOTIFY' });
   const dCols = await colsOf('dealerships');
   const dealershipId = await findOrCreate('dealerships', 'code=$1', ['ZZZ-NT-DLR'],
-    pick(dCols, { name: 'ZZZ Notify Test Dealership', code: 'ZZZ-NT-DLR', oem_id: oemId, contact_email: mail('dealership'), contact_phone: FIELD_PHONE }));
+    pick(dCols, { name: 'Demo Aurora Motors Bengaluru', code: 'DEMO-AUR-DLR', oem_id: oemId, contact_email: mail('dealership'), contact_phone: FIELD_PHONE }));
   const sCols = await colsOf('showrooms');
   const showroomId = await findOrCreate('showrooms', 'code=$1', ['ZZZ-NT-SHR'],
-    pick(sCols, { name: 'ZZZ Notify Test Showroom', code: 'ZZZ-NT-SHR', oem_id: oemId, dealership_id: dealershipId, contact_email: mail('showroom'), contact_phone: FIELD_PHONE }));
+    pick(sCols, { name: 'Demo Aurora Motors Indiranagar', code: 'DEMO-AUR-SHR', oem_id: oemId, dealership_id: dealershipId, contact_email: mail('showroom'), contact_phone: FIELD_PHONE }));
   const pCols = await colsOf('partners');
-  const partnerId = await findOrCreate('partners', 'display_name=$1', ['ZZZ Notify Test Partner'],
-    pick(pCols, { display_name: 'ZZZ Notify Test Partner', type: 'STUDIO', email: mail('partner'), phone: FIELD_PHONE, oem_id: oemId, active: true }));
+  const partnerId = await findOrCreate('partners', 'display_name=$1', ['Demo ShinePro Detailing'],
+    pick(pCols, { display_name: 'Demo ShinePro Detailing', type: 'STUDIO', email: mail('partner'), phone: FIELD_PHONE, oem_id: oemId, active: true }));
   const modelId = await findOrCreate('vehicle_models', 'oem_id=$1 and model_name=$2', [oemId, 'Test Car'], { oem_id: oemId, model_name: 'Test Car' });
 
   const uCols = await colsOf('users');
