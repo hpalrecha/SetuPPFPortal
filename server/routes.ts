@@ -5120,7 +5120,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
             }
 
             // 📧 Send Pending Invoice notification to Accounts Team
-            try {
+            // (skipped for demo brands: their jobs must never reach the real accounts team)
+            const isDemoBrand = !!(await storage.getOem(workOrder.oemId).catch(() => null))?.isDemo;
+            if (!isDemoBrand) try {
               const ACCOUNTS_TEAM_EMAILS = [
                 'accounts@plusnineoneinc.in',
                 'hp@justsigns.co.in',
