@@ -497,7 +497,7 @@ export async function getServedSoFar(s: Pick<DashboardScope, "oemId" | "dealersh
     JOIN oems o ON o.id = wo.oem_id
     LEFT JOIN vehicle_models vm ON vm.id = wo.vehicle_model_id
     WHERE ${scope} AND ${PRIMARY_JC} AND jc.status IN ${COMPLETED}
-      AND o.name NOT ILIKE 'ZZZ %' -- notification test OEM
+      AND NOT o.is_demo AND o.name NOT ILIKE 'ZZZ %' -- demo / test OEMs
     GROUP BY o.id, o.name, o.photo_url, o.logo_url, vm.id, vm.model_name, vm.vehicle_type, vm.photo_url`);
 
   const byOem = new Map<string, any>();

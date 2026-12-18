@@ -136,6 +136,9 @@ export const oems = pgTable("oems", {
   billJobsDirectlyToOem: boolean("bill_jobs_directly_to_oem").default(false),
   active: boolean("active").default(true),
   photoUrl: text("photo_url"), // logo / photo shown on the card (uploaded via /api/objects/upload-file)
+  // Demo / test brand (used for training videos and notification tests). Kept out of
+  // company-wide counts such as "Served So Far". Set directly in the database.
+  isDemo: boolean("is_demo").notNull().default(false),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow()
 });

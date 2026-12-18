@@ -11452,6 +11452,52 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  // One login for VAS-only users: the P91 Elite login page forwards an identity
+  // it does not know here, server to server. We check the VAS password and, if it
+  // matches, return a VAS token; Elite then sends the browser to /sso with it.
+  // Same HMAC as /api/sso/pulse, plus a 5-minute timestamp so a captured request
+  // cannot be replayed. The normal login throttle applies, keyed on the real
+  // client IP Elite forwards (Elite's own server IP would put everyone in one bucket).
+  app.post("/api/sso/pulse/login", async (req, res) => {
+    try {
+      if (!process.env.PULSE_WEBHOOK_SECRET) {
+        return res.status(503).json({ success: false, error: 'SSO not configured' });
+      }
+      const signature = req.headers['x-pulse-signature'] as string;
+      if (!pulseWebhookService.verifySignature(JSON.stringify(req.body), signature || '')) {
+        return res.status(401).json({ success: false, error: 'Invalid signature' });
+      }
+      const { identifier, password, clientIp, ts } = req.body ?? {};
+      if (typeof ts !== 'number' || Math.abs(Date.now() - ts) > 5 * 60_000) {
+        return res.status(401).json({ success: false, error: 'Request expired' });
+      }
+      if (typeof identifier !== 'string' || !identifier.trim() || typeof password !== 'string' || !password) {
+        return res.status(400).json({ success: false, error: 'Identifier and password required' });
+      }
+
+      const throttleId = normalizeLoginIdentifier(identifier);
+      const throttleClientIp = throttleIp(typeof clientIp === 'string' && clientIp ? clientIp : req.ip);
+      const gate = loginThrottle.attempt(throttleId, throttleClientIp);
+      if (gate.blocked) {
+        return res.status(429).json({ success: false, error: 'Too many sign-in attempts', retryAfter: gate.retryAfterSec });
+      }
+
+      const result = await authService.login({ email: identifier.trim(), password } as any);
+      if (!result) {
+        return res.status(401).json({ success: false, error: 'Invalid credentials' });
+      }
+      loginThrottle.recordSuccess(throttleId, throttleClientIp);
+      return res.json({
+        success: true,
+        token: result.token,
+        user: { id: result.user.id, role: result.user.role, name: result.user.name },
+      });
+    } catch (error: any) {
+      console.error('❌ Pulse SSO login error:', error);
+      return res.status(500).json({ success: false, error: 'Internal server error' });
+    }
+  });
+
   app.post("/api/webhooks/pulse/user-access", async (req, res) => {
     console.log('🔔 Pulse webhook received!');
     console.log('Headers:', JSON.stringify(req.headers, null, 2));
