@@ -997,6 +997,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
           passwordHash: hashedPassword,
         });
 
+        // Staff roles belong to a partner through partner_staff_assignments (that is what
+        // the partner's Staff Management list and job allocation read), not users.partner_id
+        // alone. Without this row a staff user created here was invisible to their partner.
+        if (['PARTNER_STAFF', 'DETAILING_PARTNER', 'INSTALLER_PARTNER'].includes(newUser.role) && newUser.partnerId) {
+          await storage.addStaffPartnerAssignments(newUser.id, [newUser.partnerId], req.user!.id);
+        }
+
         console.log(`Created user: ${newUser.email} with role ${newUser.role}`);
 
         res.status(201).json(newUser);
