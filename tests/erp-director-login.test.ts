@@ -644,3 +644,53 @@ test('resolve: an audit write failure does not break the decision', async () => 
   const u = await resolveErpDirectorLogin('md@p91.in', 'pw', t.d);
   assert.equal(u?.role, 'SUPER_ADMIN');
 });
+
+// ---- 2026-12-20: tell "ERP did not answer" apart from "not you" (VAS tile greyed incident)
+
+test('unavailable: failed Employee lookup, concurrent attempt and internal error are reported; a real no is not', async () => {
+  const seen: string[] = [];
+  const lookupFail = deps({ employees: null });
+  lookupFail.d.unavailable = (r) => seen.push(r);
+  assert.equal(await resolveErpDirectorLogin('md@p91.in', 'pw', lookupFail.d), null);
+  assert.deepEqual(seen, ['lookup_failed']);
+
+  seen.length = 0;
+  const boom = deps({ verifyPassword: async () => { throw new Error('boom'); } });
+  boom.d.unavailable = (r) => seen.push(r);
+  assert.equal(await resolveErpDirectorLogin('md@p91.in', 'pw', boom.d), null);
+  assert.deepEqual(seen, ['error']);
+
+  seen.length = 0;
+  let release!: (ok: boolean) => void;
+  const gate = new Promise<boolean>((r) => { release = r; });
+  const busy = deps({ verifyPassword: async () => gate });
+  busy.d.unavailable = (r) => seen.push(r);
+  const first = resolveErpDirectorLogin('md@p91.in', 'pw', busy.d);
+  await new Promise((r) => setImmediate(r));
+  assert.equal(await resolveErpDirectorLogin('md@p91.in', 'pw', busy.d), null);
+  release(false);
+  await first;
+  assert.deepEqual(seen, ['busy']);
+
+  seen.length = 0;
+  for (const over of [{ employee: null }, { passwordOk: false }] as const) {
+    const t = deps(over);
+    t.d.unavailable = (r) => seen.push(r);
+    assert.equal(await resolveErpDirectorLogin('md@p91.in', 'pw', t.d), null);
+  }
+  assert.deepEqual(seen, [], 'no match / wrong password is about the person, not ERP');
+});
+
+test('verifyErpPassword: onUnavailable on 5xx / network error, never on a wrong password', async () => {
+  let n = 0;
+  const on = { onUnavailable: () => { n++; } };
+  const down = fakeErp({ '/api/method/login': () => ({ status: 502 }) });
+  assert.equal(await verifyErpPassword(BASE, 'md@p91.in', 'pw', { fetchImpl: down.fetchImpl, ...on }), false);
+  assert.equal(n, 1);
+  const offline = (async () => { throw new TypeError('fetch failed'); }) as unknown as typeof fetch;
+  assert.equal(await verifyErpPassword(BASE, 'md@p91.in', 'pw', { fetchImpl: offline, ...on }), false);
+  assert.equal(n, 2);
+  const wrong = fakeErp({ '/api/method/login': () => ({ status: 401, body: { message: 'Invalid Login' } }) });
+  assert.equal(await verifyErpPassword(BASE, 'md@p91.in', 'bad', { fetchImpl: wrong.fetchImpl, ...on }), false);
+  assert.equal(n, 2);
+});

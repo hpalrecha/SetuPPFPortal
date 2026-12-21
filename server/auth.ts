@@ -130,6 +130,18 @@ export interface LoginResponse {
   token: string;
 }
 
+/**
+ * Sign-in could not be decided because ERP (the Director password path) did not answer.
+ * Not about the person: the login route answers 503 + IDENTITY_PROVIDER_UNAVAILABLE so the
+ * mobile app retries instead of recording "no VAS account" (incident 2026-12-17/19).
+ */
+export class LoginUnavailableError extends Error {
+  constructor(readonly reason: string) {
+    super(`login unavailable: ${reason}`);
+    this.name = 'LoginUnavailableError';
+  }
+}
+
 export class AuthService {
   async login(credentials: LoginRequest): Promise<LoginResponse | null> {
     // Try to find user by email first, then by username
@@ -148,8 +160,12 @@ export class AuthService {
       // Managing Director signing in with their ERPNext password (see
       // services/erpDirectorLogin.ts). Everyone else gets null -> 401, as before,
       // without any ERP call.
-      const director = await this.erpDirectorFallback(credentials.email, credentials.password);
+      let unavailable: string | null = null;
+      const director = await this.erpDirectorFallback(credentials.email, credentials.password, (r) => {
+        unavailable = unavailable ?? r;
+      });
       if (!director) {
+        if (unavailable) throw new LoginUnavailableError(unavailable);
         return null;
       }
       user = director;
@@ -306,7 +322,11 @@ export class AuthService {
   // VAS_DIRECTOR_EMAILS are all set; non-allowlisted identifiers never reach ERP.
   // Existing rows are matched on the email column only (case-insensitive) and
   // are never promoted. A created account's username is its lower-cased email.
-  private erpDirectorFallback(identifier: string, password: string): Promise<User | null> {
+  private erpDirectorFallback(
+    identifier: string,
+    password: string,
+    onUnavailable: (reason: string) => void = () => {},
+  ): Promise<User | null> {
     const config = directorLoginConfigFromEnv();
     if (!config) {
       warnDirectorConfigOnce();
@@ -318,7 +338,9 @@ export class AuthService {
       // The password goes only to the site where the Employee was found.
       verifyPassword: (site, erpUserId, pw) => {
         const s = config.sites.find((x) => x.site === site);
-        return s ? verifyErpPassword(s.baseUrl, erpUserId, pw) : Promise.resolve(false);
+        return s
+          ? verifyErpPassword(s.baseUrl, erpUserId, pw, { onUnavailable: () => onUnavailable('erp_password_check_failed') })
+          : Promise.resolve(false);
       },
       findUsersByEmail: (email) => storage.getUsersByEmailInsensitive(email),
       createUser: (data) => storage.createUser(data),
@@ -345,6 +367,7 @@ export class AuthService {
       // [security] lines (identity mismatch, conflicts) go to stderr so log
       // alerting picks them up like the conflict alert above.
       log: (message) => (message.startsWith('[security]') ? console.error(message) : console.log(message)),
+      unavailable: (reason) => onUnavailable(reason),
     });
   }
 

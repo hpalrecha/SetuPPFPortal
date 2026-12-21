@@ -350,7 +350,15 @@ export async function verifyErpPassword(
   baseUrl: string,
   userId: string,
   password: string,
-  opts: { fetchImpl?: typeof fetch } = {},
+  opts: {
+    fetchImpl?: typeof fetch;
+    /**
+     * Called when ERP could not ANSWER (timeout, network error, 5xx) as opposed to answering
+     * "wrong password". The result is still false (fail closed); this only lets the caller tell
+     * the user "ERP is unreachable, try again" instead of "invalid credentials".
+     */
+    onUnavailable?: () => void;
+  } = {},
 ): Promise<boolean> {
   const expected = (userId || '').trim().toLowerCase();
   if (!expected || !password) return false;
@@ -367,6 +375,10 @@ export async function verifyErpPassword(
       }),
     );
     sid = sessionIdFrom(login);
+    if (login.status >= 500) {
+      opts.onUnavailable?.();
+      return false;
+    }
     if (login.status !== 200 || !sid) return false;
     const loginBody = (await login.json().catch(() => ({}))) as { message?: unknown };
     if (loginBody.message !== 'Logged In') return false;
@@ -375,10 +387,14 @@ export async function verifyErpPassword(
       `${base}/api/method/frappe.auth.get_logged_user`,
       erpInit({ headers: { Cookie: `sid=${sid}`, Accept: 'application/json' } }),
     );
-    if (!who.ok) return false;
+    if (!who.ok) {
+      if (who.status >= 500) opts.onUnavailable?.();
+      return false;
+    }
     const whoBody = (await who.json().catch(() => ({}))) as { message?: unknown };
     return typeof whoBody.message === 'string' && whoBody.message.trim().toLowerCase() === expected;
   } catch {
+    opts.onUnavailable?.();
     return false;
   } finally {
     if (sid) {
@@ -457,6 +473,13 @@ export interface DirectorLoginDeps<U extends DirectorUser = DirectorUser> {
   unusablePasswordHash: () => Promise<string>;
   audit: (entry: DirectorAuditEntry) => Promise<void>;
   log: (message: string) => void;
+  /**
+   * Optional: told when the refusal was NOT about the person — an ERP site could not be read,
+   * another check for the same email was already running, or an unexpected error. The result
+   * is still null (fail closed); the login route uses this to answer 503 "try again" instead
+   * of 401 "invalid credentials", so the mobile app retries instead of greying the app out.
+   */
+  unavailable?: (reason: 'lookup_failed' | 'busy' | 'error') => void;
 }
 
 /**
@@ -483,6 +506,7 @@ export async function resolveErpDirectorLogin<U extends DirectorUser>(
     // attempts get today's 401 without touching ERP.
     if (inFlight.has(email)) {
       deps.log(`[auth] director login: concurrent attempt for ${email} refused (one already in progress)`);
+      deps.unavailable?.('busy');
       return null;
     }
     inFlight.add(email);
@@ -493,6 +517,7 @@ export async function resolveErpDirectorLogin<U extends DirectorUser>(
     }
   } catch (err) {
     deps.log(`[auth] director login failed closed: ${(err as Error)?.message ?? 'unknown error'}`);
+    deps.unavailable?.('error');
     return null;
   }
 }
@@ -514,7 +539,10 @@ async function resolveAllowlisted<U extends DirectorUser>(
       await safeAudit(deps, { action: 'director_login_employee_refused', userId: null, email, detail: { reason, ...extra } });
       return null;
     };
-    if (!matches) return refuseEmployee('lookup_failed');
+    if (!matches) {
+      deps.unavailable?.('lookup_failed');
+      return refuseEmployee('lookup_failed');
+    }
     if (matches.length === 0) return refuseEmployee('no_match');
     if (matches.length > 1) {
       return refuseEmployee('multiple_matches', { matches: matches.map((m) => `${m.site}:${m.employeeId}`) });

@@ -23,7 +23,7 @@ import {
   commissionRules
 } from "@shared/schema";
 import { storage } from "./storage";
-import { authService, AuthUser } from "./auth";
+import { authService, AuthUser, LoginUnavailableError } from "./auth";
 import { emailService } from "./services/email-service";
 import { getBillingEntities, getDefaultBillingEntity, normaliseInvoiceNumber, buildInvoiceRegex, invoiceFormatHint, entityForInvoiceNumberSync, toBillFromSnapshot, billingEntitiesSchema, invalidateBillingEntitiesCache, BILLING_ENTITIES_SETTING_KEY, type BillingEntity } from "./services/billingEntities";
 import { whatsappService } from "./services/whatsapp-service";
@@ -358,16 +358,33 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (gate.blocked) {
         const minutes = Math.ceil(gate.retryAfterSec / 60);
         res.setHeader("Retry-After", String(gate.retryAfterSec));
+        console.warn(`[login-monitor] THROTTLED identifier=${throttleId}`);
         return res.status(429).json({
+          code: "THROTTLED",
           error: `Too many sign-in attempts. Please try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`,
           retryAfter: gate.retryAfterSec,
         });
       }
 
-      const result = await authService.login({ email, password, oemId });
-      
+      let result: Awaited<ReturnType<typeof authService.login>>;
+      try {
+        result = await authService.login({ email, password, oemId });
+      } catch (e) {
+        if (!(e instanceof LoginUnavailableError)) throw e;
+        // ERP did not answer on the Director path: not about the person, so the attempt is
+        // refunded and the client is told to retry (the app keeps the tile and tries again).
+        loginThrottle.recordSuccess(throttleId, throttleClientIp);
+        console.warn(`[login-monitor] UNAVAILABLE reason=${e.reason} identifier=${throttleId}`);
+        res.setHeader("Retry-After", "60");
+        return res.status(503).json({
+          error: "Sign-in could not reach ERP. Please try again in a minute.",
+          code: "IDENTITY_PROVIDER_UNAVAILABLE",
+        });
+      }
+
       if (!result) {
-        return res.status(401).json({ error: "Invalid credentials" });
+        console.warn(`[login-monitor] FAILED reason=invalid_credentials identifier=${throttleId}`);
+        return res.status(401).json({ error: "Invalid credentials", code: "INVALID_CREDENTIALS" });
       }
       loginThrottle.recordSuccess(throttleId, throttleClientIp);
 
