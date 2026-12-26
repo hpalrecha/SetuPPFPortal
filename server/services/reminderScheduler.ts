@@ -6,6 +6,7 @@ import { jobCards, jobReminders } from '@shared/schema';
 import { and, eq, inArray, isNull, isNotNull } from 'drizzle-orm';
 import { notifyPre3h, notifyAtTime, notifyCheckupDue } from './jobCardNotifications';
 import * as notifyEngine from './notify/engine';
+import { nightPaused } from './nightPause';
 
 const TICK_MINUTES = Number(process.env.REMINDER_TICK_MINUTES || 5);
 const PRE_HOURS = Number(process.env.REMINDER_PRE_HOURS || 3);
@@ -102,7 +103,7 @@ export function start(): void {
   }
   if (timer) return;
   timer = setInterval(async () => {
-    if (running) return;
+    if (running || nightPaused()) return;
     running = true;
     try {
       const s = await runOnce();

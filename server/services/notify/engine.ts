@@ -23,6 +23,7 @@ import * as config from './config';
 import { Directory, resolve, type Recipient } from './recipients';
 import * as outbox from './outbox';
 import { deliver, type Contact } from './channels';
+import { nightPaused } from '../nightPause';
 
 const num = (v: string | undefined, d: number) => (Number.isFinite(Number(v)) && v !== '' && v != null ? Number(v) : d);
 export const isEnabled = () => (process.env.NOTIFY_ENGINE || 'v2').toLowerCase() !== 'legacy';
@@ -404,7 +405,7 @@ let timer: NodeJS.Timeout | null = null, firstTimer: NodeJS.Timeout | null = nul
 export function start(): void {
   if (!isEnabled() || timer) return;
   firstTimer = setTimeout(() => void tick(), 60_000);
-  timer = setInterval(() => void tick(), TICK_MIN * 60_000);
+  timer = setInterval(() => { if (!nightPaused()) void tick(); }, TICK_MIN * 60_000);
   firstTimer.unref?.(); timer.unref?.();
   void config.settings().then(st => console.log(`[notify] engine started — tick every ${TICK_MIN} min, concurrency ${CONCURRENCY}, WhatsApp ${st.whatsappMode}`
     + `${st.dryRun ? ', DRY RUN' : ''}${st.test.oemIds.length ? `, TEST MODE oem=${st.test.oemIds.join(',')} → ${st.test.redirectPhone || '-'} / ${st.test.redirectEmail || '-'}` : ''}`));
